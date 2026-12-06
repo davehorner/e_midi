@@ -3474,4 +3474,3 @@ pub fn xml_song_to_song_info(xml: &XmlSongInfo) -> SongInfo {
         duration_ms: None, // Add this field, or compute from notes if needed
     }
 }
-
