@@ -1,0 +1,9 @@
+# Check the native API and the lightweight portable/Web API separately.
+# Optional media backends require their own external system libraries.
+[[package]]
+name = "e_midi"
+semver_check_features = [["default"], [], ["web"]]
+
+[[package]]
+name = "e_midi_shared"
+semver_check_features = [["default"]]

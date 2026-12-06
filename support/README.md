@@ -22,3 +22,7 @@ Browser dependency after the 0.1.14 release:
 ```toml
 e_midi = { version = "0.1.14", default-features = false, features = ["web"] }
 ```
+
+`release-plz.toml` compares native, portable, and Web feature sets separately.
+The shared crate is compared with its default features. Optional media backends
+are not enabled by the crate publication or these API comparisons.
