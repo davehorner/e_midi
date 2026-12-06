@@ -1,10 +1,10 @@
 # Crate releases through GitHub Actions
 
 The release branch is `master`; day-to-day development uses `develop`.
-The `Release-plz` workflow runs after a push to `master`.
+The `Release-plz` workflow runs after a push to `master`. CI runs on both branches.
 
 1. Prepare the package version, its `CHANGELOG.md`, `LAST_RELEASE`, and the workspace lockfile on `develop`.
-2. Validate the native library/CLI, portable catalog, browser transport, and packaged WASM library.
+2. Validate formatting, Clippy, the native library/CLI, portable catalog, browser transport, and packaged WASM library.
 3. Commit only the intended tracked release files. Do not add local media, experiments, or credentials.
 4. Fast-forward `master` to the tested commit and push it. The workflow validates the library before publishing.
 5. Watch the release job, verify the version on crates.io, and check the generated tag/GitHub release.

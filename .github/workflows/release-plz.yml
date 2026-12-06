@@ -20,6 +20,10 @@ jobs:
           node-version: '22'
       - name: Install ALSA development libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Check Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Check native library and CLI
         run: cargo check --locked -p e_midi --lib --bins
       - name: Test portable embedded songs
