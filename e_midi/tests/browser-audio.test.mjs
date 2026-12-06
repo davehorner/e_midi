@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 test('bounded playback, pause/resume, volume, and song replacement', async () => {
-    let tick, ctx;
+    let tick, ctx, starts = 0;
     const param = () => ({value: 0, setTargetAtTime(v) {this.value=v;}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}});
     const node = () => ({gain:param(), frequency:param(), connect() {}, disconnect() {}, start() {}, stop() {}});
     globalThis.AudioContext = class {
@@ -14,7 +14,7 @@ test('bounded playback, pause/resume, volume, and song replacement', async () =>
         async resume() {this.state='running';}
         async suspend() {this.state='suspended';}
     };
-    globalThis.setInterval = f => {tick=f; return 1;};
+    globalThis.setInterval = f => {starts++; tick=f; return 1;};
     globalThis.clearInterval = () => {tick=undefined;};
     const source = await readFile(new URL('../src/browser_audio.js', import.meta.url), 'utf8');
     const audio = await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
@@ -42,4 +42,9 @@ test('bounded playback, pause/resume, volume, and song replacement', async () =>
     ctx.currentTime=9; tick();
     assert.match(audio.readState()[1], /Finished/);
     assert.equal(tick, undefined);
+    const before = starts;
+    audio.togglePlayback(); audio.togglePlayback(); audio.togglePlayback();
+    await Promise.resolve();
+    assert.equal(starts, before + 1, 'stale resume promises cannot start duplicate schedulers');
+    audio.togglePlayback();
 });

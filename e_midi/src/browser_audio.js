@@ -3,6 +3,7 @@ const MAX_VOICES = 32;
 let context, master, compressor, timer;
 let notes = new Float32Array(), duration = 0, cursor = 0, offset = 0, started = 0;
 let playing = false, requested = false, muted = false, volume = 0.4, message = '';
+let generation = 0;
 const voices = new Set();
 function position() { return Math.min(duration, offset + (playing ? context.currentTime - started : 0)); }
 function silence() {
@@ -13,6 +14,7 @@ function silence() {
     voices.clear();
 }
 function stop(suspend = true) {
+    generation++;
     if (playing) offset = position();
     playing = requested = false;
     clearInterval(timer); timer = undefined; silence();
@@ -76,14 +78,17 @@ export function togglePlayback() {
     if (playing || requested) { stop(); message = 'Paused'; return; }
     try {
         init(); requested = true; message = 'Starting';
+        const attempt = ++generation;
         // Call resume in the UI gesture, not in a later timer callback.
         context.resume().then(() => {
-            if (!requested) return;
+            if (!requested || attempt !== generation) return;
             if (context.state !== 'running') { requested = false; message = 'Tap Play to enable audio'; return; }
             if (offset >= duration) offset = 0;
             started = context.currentTime; cursor = 0; playing = true; requested = false; message = 'Playing';
             schedule(); timer = setInterval(schedule, 25);
-        }).catch(error => { requested = false; message = 'Audio: ' + error.message; });
+        }).catch(error => {
+            if (attempt === generation) { requested = false; message = 'Audio: ' + error.message; }
+        });
     } catch (error) { requested = false; message = 'Audio: ' + error.message; }
 }
 export function setMuted(value) { muted = value; gain(); }
