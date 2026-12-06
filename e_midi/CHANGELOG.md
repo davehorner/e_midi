@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.14](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.13...e_midi-v0.1.14) - 2026-12-06
+
+### Added
+
+- Portable library API for the 15 embedded MIDI songs and merged playback timelines.
+- Opt-in `web` feature with a lightweight Web Audio player for Rust WASM viewers.
+- Song selection, play/pause with resume, mute, volume, and background-tab pause.
+- Bounded 32-voice synthesis, a short scheduling window, and rapid-tap protection.
+
+### Changed
+
+- Native MIDI output, CLI, TUI, and IPC are grouped under the default `native` feature.
+- Browser consumers can disable default features to avoid native audio and IPC dependencies.
+
 ## [0.1.13](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.12...e_midi-v0.1.13) - 2025-10-26
 
 ### Added
@@ -140,4 +154,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Uses `midly` and `rimd` for MIDI file parsing
 - Implements timeline-based playback system
 - Supports standard MIDI files (SMF)
-

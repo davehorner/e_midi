@@ -6,8 +6,32 @@ on:
       - master
 
 jobs:
+  validate-library:
+    name: Validate native and WASM library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install ALSA development libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Check native library and CLI
+        run: cargo check --locked -p e_midi --lib --bins
+      - name: Test portable embedded songs
+        run: cargo test --locked -p e_midi --lib --no-default-features
+      - name: Test browser transport and bounded voices
+        run: node --test e_midi/tests/browser-audio.test.mjs
+      - name: Verify packaged WASM library
+        run: cargo package --locked -p e_midi --no-default-features --features web --target wasm32-unknown-unknown
+
   release-plz-release:
     name: Release-plz release
+    needs: validate-library
     runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'davehorner' }}
     permissions:
@@ -23,7 +47,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Run release-plz
-        uses: release-plz/action@main
+        uses: release-plz/action@v0.5
         with:
           command: release
         env:
@@ -31,6 +55,7 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
   release-plz-pr:
     name: Release-plz PR
+    needs: release-plz-release
     runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'davehorner' }}
     permissions:
@@ -45,6 +70,8 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_PLZ_TOKEN }}
+      - name: Install ALSA development libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Run release-plz

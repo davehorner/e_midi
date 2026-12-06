@@ -1,6 +1,14 @@
-﻿25/07/10|fbc490a|0.1.11
-## [0.1.11](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.10...e_midi-v0.1.11) - 2025-07-10
+26/12/06|4857d14|0.1.14
+## [0.1.14](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.13...e_midi-v0.1.14) - 2026-12-06
 
-### Fixed
+### Added
 
-- *(dynamic)* all tracks selected; scan-directory is recursive now.
+- Portable library API for the 15 embedded MIDI songs and merged playback timelines.
+- Opt-in `web` feature with a lightweight Web Audio player for Rust WASM viewers.
+- Song selection, play/pause with resume, mute, volume, and background-tab pause.
+- Bounded 32-voice synthesis, a short scheduling window, and rapid-tap protection.
+
+### Changed
+
+- Native MIDI output, CLI, TUI, and IPC are grouped under the default `native` feature.
+- Browser consumers can disable default features to avoid native audio and IPC dependencies.

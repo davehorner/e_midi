@@ -5,7 +5,7 @@
 Use `e_midi` directly from a Rust WASM application:
 
 ```toml
-e_midi = { git = "https://github.com/davehorner/e_midi", branch = "codex/wasm-library-player", default-features = false, features = ["web"] }
+e_midi = { version = "0.1.14", default-features = false, features = ["web"] }
 ```
 
 `e_midi::portable::embedded_songs()` provides the 15 embedded MIDI files (three
