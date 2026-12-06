@@ -32,7 +32,7 @@ pub static SONGS: &[Song] = &[
     song!("Warning", "warning"),
 ];
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct PlaybackNote {
     pub start: f32,
     pub duration: f32,

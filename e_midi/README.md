@@ -5,7 +5,7 @@
 Use `e_midi` directly from a Rust WASM application:
 
 ```toml
-e_midi = { version = "0.1.14", default-features = false, features = ["web"] }
+e_midi = { version = "0.1.15", default-features = false, features = ["web"] }
 ```
 
 `e_midi::portable::embedded_songs()` provides the 15 embedded MIDI files (three
@@ -469,3 +469,33 @@ For details and a full index of available sounds, see [README.MIDI.md](midi/READ
 - **Progress Reporting**: Real-time progress with timestamps and percentages
 - **Inter-process Communication (IPC)**: iceoryx2-based ecosystem integration
 - **Cross-platform MIDI Support**: Windows, macOS, and Linux compatibility
+
+## Desktop and Android PCM playback
+
+```toml
+# Desktop with e_midi_shared 0.1.6 / iceoryx2 0.7 JSON IPC:
+e_midi = { version = "0.1.15", default-features = false, features = ["audio-ipc"] }
+# Android 8+ with AAudio (iceoryx2 0.7 has no Android platform backend):
+# e_midi = { version = "0.1.15", default-features = false, features = ["audio"] }
+```
+
+`e_midi::audio::Player` provides selection, toggle, mute, volume and poll methods,
+matching the browser player. CPAL outputs at most 32 synthesized voices from the
+embedded portable catalog. No sample bank or external MIDI device is needed.
+The device opens only on Play. Pause suspends the stream and preserves position.
+`pause_handle()` provides weak `pause()` and `is_playing()` access for lifecycle
+or media-service callbacks. Background playback policy belongs to the host app.
+The original default `native` MIDI-device/CLI API remains available.
+
+With `audio-ipc`, call `enable_ipc()` for the existing `e_midi_events` JSON service.
+Play, pause/resume, stop, next/previous and song-list requests reuse the existing
+`e_midi_shared::ipc::Event` types and `[u8; 4096]` payload. Incoming zero padding
+is accepted; replies use whitespace padding for whole-buffer JSON subscribers.
+State/progress and JSON note events use the same bus. This is the JSON event
+protocol. The older typed `MidiNoteEvent` stream has an incompatible payload type
+but the same service name; do not mix these protocols on one service.
+`enable_ipc_named()` provides isolated sessions.
+
+`cargo test -p e_midi --lib --no-default-features --features audio-ipc` includes a
+real separate-process interoperability test. The ignored child test is launched
+by the parent automatically. On Windows the test needs access to system IPC files.

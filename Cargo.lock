@@ -29,12 +29,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aliasable"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -149,44 +143,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41e67cd8309bbd06cd603a9e693a784ac2e5d1e955f11286e355089fcab3047c"
 
 [[package]]
-name = "atty"
-version = "0.2.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9b39be18770d11421cdb1b9947a45dd3f37e93092cbf377614828a319d5fee8"
-dependencies = [
- "hermit-abi",
- "libc",
- "winapi",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
-
-[[package]]
-name = "bindgen"
-version = "0.69.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "271383c67ccabffb7381723dea0672a673f292304fcb45c01cc648c7a8d58088"
-dependencies = [
- "bitflags 2.10.0",
- "cexpr",
- "clang-sys",
- "itertools 0.12.1",
- "lazy_static",
- "lazycell",
- "log",
- "prettyplease",
- "proc-macro2",
- "quote",
- "regex",
- "rustc-hash 1.1.0",
- "shlex",
- "syn 2.0.108",
- "which 4.4.2",
-]
 
 [[package]]
 name = "bindgen"
@@ -203,9 +163,9 @@ dependencies = [
  "proc-macro2",
  "quote",
  "regex",
- "rustc-hash 2.1.1",
+ "rustc-hash",
  "shlex",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -281,25 +241,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
 dependencies = [
  "rustversion",
-]
-
-[[package]]
-name = "cbindgen"
-version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da6bc11b07529f16944307272d5bd9b22530bc7d05751717c9d416586cedab49"
-dependencies = [
- "clap 3.2.25",
- "heck 0.4.1",
- "indexmap 1.9.3",
- "log",
- "proc-macro2",
- "quote",
- "serde",
- "serde_json",
- "syn 1.0.109",
- "tempfile",
- "toml 0.5.11",
 ]
 
 [[package]]
@@ -384,21 +325,6 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "3.2.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ea181bf566f71cb9a5d17a59e1871af638180a18fb0035c92ae62b705207123"
-dependencies = [
- "atty",
- "bitflags 1.3.2",
- "clap_lex 0.2.4",
- "indexmap 1.9.3",
- "strsim 0.10.0",
- "termcolor",
- "textwrap",
-]
-
-[[package]]
-name = "clap"
 version = "4.5.50"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c2cfd7bf8a6017ddaa4e32ffe7403d547790db06bd171c1c53926faab501623"
@@ -415,8 +341,8 @@ checksum = "0a4c05b9e80c5ccd3a7ef080ad7b6ba7d6fc00a985b8b157197075677c82c7a0"
 dependencies = [
  "anstream",
  "anstyle",
- "clap_lex 0.7.6",
- "strsim 0.11.1",
+ "clap_lex",
+ "strsim",
 ]
 
 [[package]]
@@ -425,19 +351,10 @@ version = "4.5.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a0b5487afeab2deb2ff4e03a807ad1a03ac532ff5a2cee5d86884440c7f7671"
 dependencies = [
- "heck 0.5.0",
+ "heck",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
-]
-
-[[package]]
-name = "clap_lex"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2850f2f5a82cbf437dd5af4d49848fbdfc27c157c3d010345776f952765261c5"
-dependencies = [
- "os_str_bytes",
+ "syn",
 ]
 
 [[package]]
@@ -728,8 +645,8 @@ dependencies = [
  "ident_case",
  "proc-macro2",
  "quote",
- "strsim 0.11.1",
- "syn 2.0.108",
+ "strsim",
+ "syn",
 ]
 
 [[package]]
@@ -740,7 +657,7 @@ checksum = "fc34b93ccb385b40dc71c6fceac4b2ad23662c7eeb248cf10d529b7e055b6ead"
 dependencies = [
  "darling_core",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -786,7 +703,7 @@ checksum = "1e567bd82dcff979e4b03460c307b3cdc9e96fde3d73bed1496d2bc75d9dd62a"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -807,7 +724,7 @@ dependencies = [
  "convert_case",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -881,7 +798,7 @@ dependencies = [
  "dashmap",
  "env_logger",
  "heapless",
- "iceoryx2 0.7.0",
+ "iceoryx2",
  "lazy_static",
  "log",
  "once_cell",
@@ -895,20 +812,21 @@ dependencies = [
 
 [[package]]
 name = "e_midi"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "anyhow",
- "clap 4.5.50",
+ "clap",
+ "cpal",
  "crossbeam-queue",
  "crossterm 0.29.0",
  "ctrlc",
  "dashmap",
  "e_grid",
- "e_midi_shared 0.1.5",
+ "e_midi_shared 0.1.6 (registry+https://github.com/rust-lang/crates.io-index)",
  "glib",
  "gstreamer",
  "gstreamer-player",
- "iceoryx2 0.7.0",
+ "iceoryx2",
  "js-sys",
  "log",
  "midir",
@@ -920,25 +838,8 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
- "which 8.0.0",
+ "which",
  "winapi",
-]
-
-[[package]]
-name = "e_midi_shared"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a25415d0a63e5f8671ddd57fb0900a6090a1424e23d4a68f5a8058d587422c2c"
-dependencies = [
- "iceoryx2 0.7.0",
- "iceoryx2-ffi",
- "midly",
- "musicxml",
- "once_cell",
- "quick-xml",
- "serde",
- "serde_json",
- "which 8.0.0",
 ]
 
 [[package]]
@@ -948,7 +849,7 @@ dependencies = [
  "glib",
  "gstreamer",
  "gstreamer-player",
- "iceoryx2 0.7.0",
+ "iceoryx2",
  "midly",
  "musicxml",
  "once_cell",
@@ -956,7 +857,23 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
- "which 8.0.0",
+ "which",
+]
+
+[[package]]
+name = "e_midi_shared"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17baec1f591d1ab599a020f79b1501d0603d2644748081ce2b6180cddb3d843a"
+dependencies = [
+ "iceoryx2",
+ "midly",
+ "musicxml",
+ "once_cell",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "which",
 ]
 
 [[package]]
@@ -1003,7 +920,7 @@ checksum = "685adfa4d6f3d765a26bc5dbc936577de9abf756c1feeb3089b01dd395034842"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -1056,12 +973,6 @@ name = "extended"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
-
-[[package]]
-name = "fastrand"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37909eebbb50d72f9059c3b6d82c0463f2ff062c9e95845c43a6c9c0355411be"
 
 [[package]]
 name = "find-msvc-tools"
@@ -1126,7 +1037,7 @@ checksum = "162ee34ebcb7c64a8abebc059ce0fee27c2262618d7b60ed8faf72fef13c3650"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -1222,11 +1133,11 @@ version = "0.20.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8084af62f09475a3f529b1629c10c429d7600ee1398ae12dd3bf175d74e7145"
 dependencies = [
- "heck 0.5.0",
+ "heck",
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -1389,12 +1300,6 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
-
-[[package]]
-name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
@@ -1428,24 +1333,9 @@ dependencies = [
 
 [[package]]
 name = "heck"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95505c38b4572b2d910cecb0281560f54b440a19336cbbcb27bf6ce6adc6f5a8"
-
-[[package]]
-name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hermit-abi"
-version = "0.1.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62b467343b94ba476dcb2500d242dadbb39557df889310ac77c5d99100aaac33"
-dependencies = [
- "libc",
-]
 
 [[package]]
 name = "hmac"
@@ -1457,72 +1347,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "home"
-version = "0.5.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "iceoryx2"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2ff9bacac005d82f36638bc765d61658e424a21c5cb84d66ead7bd61cc7b373"
-dependencies = [
- "cdr",
- "iceoryx2-bb-container 0.4.1",
- "iceoryx2-bb-derive-macros 0.4.1",
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-lock-free 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-bb-memory 0.4.1",
- "iceoryx2-bb-posix 0.4.1",
- "iceoryx2-bb-system-types 0.4.1",
- "iceoryx2-cal 0.4.1",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "lazy_static",
- "serde",
- "sha1_smol",
- "tiny-fn",
- "toml 0.8.23",
-]
-
-[[package]]
 name = "iceoryx2"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2674b41c16478e52a05a4da49555205ccdd2f5fc153faee5bbf58484149a670"
 dependencies = [
- "iceoryx2-bb-container 0.7.0",
- "iceoryx2-bb-derive-macros 0.7.0",
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-container",
+ "iceoryx2-bb-derive-macros",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-lock-free 0.7.0",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-bb-memory 0.7.0",
- "iceoryx2-bb-posix 0.7.0",
- "iceoryx2-bb-system-types 0.7.0",
- "iceoryx2-cal 0.7.0",
- "iceoryx2-pal-concurrency-sync 0.7.0",
- "iceoryx2-pal-configuration 0.7.0",
+ "iceoryx2-bb-lock-free",
+ "iceoryx2-bb-log",
+ "iceoryx2-bb-memory",
+ "iceoryx2-bb-posix",
+ "iceoryx2-bb-system-types",
+ "iceoryx2-cal",
+ "iceoryx2-pal-concurrency-sync",
+ "iceoryx2-pal-configuration",
  "serde",
  "tiny-fn",
  "toml 0.8.23",
-]
-
-[[package]]
-name = "iceoryx2-bb-container"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f05da563f8303d069990b1a0c351f5431309c20fff0e52dbaf852cdaa6fc809d"
-dependencies = [
- "iceoryx2-bb-derive-macros 0.4.1",
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "serde",
 ]
 
 [[package]]
@@ -1531,24 +1375,12 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1436071c05750d19dc6dfe78dae6823cef0fe6d902fc5ed9b3626af0bdcb72a5"
 dependencies = [
- "iceoryx2-bb-derive-macros 0.7.0",
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-derive-macros",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-pal-concurrency-sync 0.7.0",
+ "iceoryx2-bb-log",
+ "iceoryx2-pal-concurrency-sync",
  "serde",
-]
-
-[[package]]
-name = "iceoryx2-bb-derive-macros"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efe33eee7e821e439fb5aa9bea95f9d45b90bf9554691908b46570a240c3d798"
-dependencies = [
- "iceoryx2-bb-elementary 0.4.1",
- "proc-macro2",
- "quote",
- "syn 2.0.108",
 ]
 
 [[package]]
@@ -1557,20 +1389,11 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "574ab1305d422a19889ae8382347a3e0281654fa694aacd8e6953b41e0ed95a9"
 dependencies = [
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
-]
-
-[[package]]
-name = "iceoryx2-bb-elementary"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dee584a19f03c741f26851fe365fcb034ae745992e4604e2ad0d636a68422fb5"
-dependencies = [
- "iceoryx2-pal-concurrency-sync 0.4.1",
+ "syn",
 ]
 
 [[package]]
@@ -1580,7 +1403,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df7def5420ba8eac9210c98ca2743fc08b568de5a5802dc83079ebc406d02c12"
 dependencies = [
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-pal-concurrency-sync 0.7.0",
+ "iceoryx2-pal-concurrency-sync",
 ]
 
 [[package]]
@@ -1589,19 +1412,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b5baf086b219796879a97414094e3cc4c98a8024cb3e6471e2cf9d3d407b6f1d"
 dependencies = [
- "iceoryx2-pal-concurrency-sync 0.7.0",
-]
-
-[[package]]
-name = "iceoryx2-bb-lock-free"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a38f033bd95a8e915cc2e2c7a0a834d2eb07ffaa4aef8f3a32792a43c86a5ffc"
-dependencies = [
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "tiny-fn",
+ "iceoryx2-pal-concurrency-sync",
 ]
 
 [[package]]
@@ -1610,20 +1421,10 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "998e662cd56cd477f0ff3f7f5e3f28dbdf836579de036cfe0ec9edf465ec63d6"
 dependencies = [
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-pal-concurrency-sync 0.7.0",
-]
-
-[[package]]
-name = "iceoryx2-bb-log"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f7d8442ac92955b5055d4588218631b398ac94818452baf849857d7665959e6"
-dependencies = [
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "termsize",
+ "iceoryx2-bb-log",
+ "iceoryx2-pal-concurrency-sync",
 ]
 
 [[package]]
@@ -1632,22 +1433,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d98aca37ed1a534d6ecef046f57be2cc9435bf8f222bae86b83c9f01f3adf7be"
 dependencies = [
- "iceoryx2-pal-concurrency-sync 0.7.0",
-]
-
-[[package]]
-name = "iceoryx2-bb-memory"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e07b76d3cfec24ba09237165d846418eabc0b5cc5be8840623089bcb236335"
-dependencies = [
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-lock-free 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-bb-posix 0.4.1",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "lazy_static",
- "tiny-fn",
+ "iceoryx2-pal-concurrency-sync",
 ]
 
 [[package]]
@@ -1656,32 +1442,12 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2468bcaa25831c80439403d9673f42689177d4a2d4ebe6cd63dc684a44afe973"
 dependencies = [
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-lock-free 0.7.0",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-bb-posix 0.7.0",
- "iceoryx2-pal-concurrency-sync 0.7.0",
-]
-
-[[package]]
-name = "iceoryx2-bb-posix"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "581ce58d22bd7ec58fa7f13056b454af33bdfbfecde97c21f013e36317683363"
-dependencies = [
- "bitflags 2.10.0",
- "enum-iterator",
- "iceoryx2-bb-container 0.4.1",
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-bb-system-types 0.4.1",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "iceoryx2-pal-configuration 0.4.1",
- "iceoryx2-pal-posix 0.4.1",
- "lazy_static",
- "serde",
- "tiny-fn",
+ "iceoryx2-bb-lock-free",
+ "iceoryx2-bb-log",
+ "iceoryx2-bb-posix",
+ "iceoryx2-pal-concurrency-sync",
 ]
 
 [[package]]
@@ -1691,31 +1457,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f33015988d54a7294e2a184066cb73cd52103d5b6b7ba6dcf1163553ba16763"
 dependencies = [
  "enum-iterator",
- "iceoryx2-bb-container 0.7.0",
- "iceoryx2-bb-derive-macros 0.7.0",
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-container",
+ "iceoryx2-bb-derive-macros",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-bb-system-types 0.7.0",
- "iceoryx2-pal-concurrency-sync 0.7.0",
- "iceoryx2-pal-configuration 0.7.0",
- "iceoryx2-pal-posix 0.7.0",
+ "iceoryx2-bb-log",
+ "iceoryx2-bb-system-types",
+ "iceoryx2-pal-concurrency-sync",
+ "iceoryx2-pal-configuration",
+ "iceoryx2-pal-posix",
  "lazy_static",
  "serde",
  "tiny-fn",
-]
-
-[[package]]
-name = "iceoryx2-bb-system-types"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3b8556076f9c96198465ab95d08e1aae2a54063a110b938651a465a2e075051"
-dependencies = [
- "iceoryx2-bb-container 0.4.1",
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-pal-configuration 0.4.1",
- "serde",
 ]
 
 [[package]]
@@ -1724,60 +1477,14 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ff38eb9362cc3268ad0225d805cf7fba2ac1800123d65b6e951dff8c3b6fd20"
 dependencies = [
- "iceoryx2-bb-container 0.7.0",
- "iceoryx2-bb-derive-macros 0.7.0",
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-container",
+ "iceoryx2-bb-derive-macros",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-pal-configuration 0.7.0",
- "iceoryx2-pal-posix 0.7.0",
+ "iceoryx2-bb-log",
+ "iceoryx2-pal-configuration",
+ "iceoryx2-pal-posix",
  "serde",
-]
-
-[[package]]
-name = "iceoryx2-bb-testing"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "257f890596e5bf7b7f44a281809d294bae430e4eed95620fc69b5770a40b2101"
-dependencies = [
- "iceoryx2-pal-configuration 0.4.1",
-]
-
-[[package]]
-name = "iceoryx2-bb-threadsafe"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6bdcfaa19bbcdb6ff556b836a9d73bb65563315e4c9cb6e865227e2b12bfd1"
-dependencies = [
- "iceoryx2-bb-container 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-bb-posix 0.4.1",
-]
-
-[[package]]
-name = "iceoryx2-cal"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1aee45b9aee135b9b4a9923613754f1ae30acb44ed4ac9cf85fb3dc269651a7"
-dependencies = [
- "cdr",
- "iceoryx2-bb-container 0.4.1",
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-lock-free 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-bb-memory 0.4.1",
- "iceoryx2-bb-posix 0.4.1",
- "iceoryx2-bb-system-types 0.4.1",
- "iceoryx2-bb-testing",
- "iceoryx2-bb-threadsafe",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "lazy_static",
- "once_cell",
- "ouroboros",
- "serde",
- "sha1_smol",
- "tiny-fn",
- "toml 0.8.23",
 ]
 
 [[package]]
@@ -1787,16 +1494,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1708090d319ebe74a941c1b0297154a2dfccdf69a139e51fcf930f44326f1be2"
 dependencies = [
  "cdr",
- "iceoryx2-bb-container 0.7.0",
- "iceoryx2-bb-derive-macros 0.7.0",
- "iceoryx2-bb-elementary 0.7.0",
+ "iceoryx2-bb-container",
+ "iceoryx2-bb-derive-macros",
+ "iceoryx2-bb-elementary",
  "iceoryx2-bb-elementary-traits",
- "iceoryx2-bb-lock-free 0.7.0",
- "iceoryx2-bb-log 0.7.0",
- "iceoryx2-bb-memory 0.7.0",
- "iceoryx2-bb-posix 0.7.0",
- "iceoryx2-bb-system-types 0.7.0",
- "iceoryx2-pal-concurrency-sync 0.7.0",
+ "iceoryx2-bb-lock-free",
+ "iceoryx2-bb-log",
+ "iceoryx2-bb-memory",
+ "iceoryx2-bb-posix",
+ "iceoryx2-bb-system-types",
+ "iceoryx2-pal-concurrency-sync",
  "once_cell",
  "postcard",
  "serde",
@@ -1806,49 +1513,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "iceoryx2-ffi"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f730d1c0eeccbc0c0f023bc093885e0a07465f4376443a9770d3943715c06ab"
-dependencies = [
- "cbindgen",
- "iceoryx2 0.4.1",
- "iceoryx2-bb-container 0.4.1",
- "iceoryx2-bb-elementary 0.4.1",
- "iceoryx2-bb-log 0.4.1",
- "iceoryx2-bb-system-types 0.4.1",
- "iceoryx2-cal 0.4.1",
- "iceoryx2-ffi-macros",
-]
-
-[[package]]
-name = "iceoryx2-ffi-macros"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b892a4ff4c43bc13c6b088d59f7c143ad98a844a84c7e39222101a0f14231c2"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.108",
-]
-
-[[package]]
-name = "iceoryx2-pal-concurrency-sync"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e255bb5b9f5c60968735531ab5797b467aaaf3c5fd53b10ebfbb81d5e436395e"
-
-[[package]]
 name = "iceoryx2-pal-concurrency-sync"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2d54284a074dea1fd7070eae77b001833a576b39b519d6b0586341c4486a0c8"
-
-[[package]]
-name = "iceoryx2-pal-configuration"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9b61d9620508c53fc3fa31f821e5784d0c04abda7e46a2407b40a6a92f37ad0"
 
 [[package]]
 name = "iceoryx2-pal-configuration"
@@ -1858,28 +1526,14 @@ checksum = "3bdb14bb2cda075b3190a2c41b1a0eff85842fe0ac8d1eaa10b68f9cde4a7fe7"
 
 [[package]]
 name = "iceoryx2-pal-posix"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56672b845179f809997b396dc33267f5b759842e714edcc261d4adcd9d167c2a"
-dependencies = [
- "bindgen 0.69.5",
- "cc",
- "iceoryx2-pal-concurrency-sync 0.4.1",
- "iceoryx2-pal-configuration 0.4.1",
- "lazy_static",
- "windows-sys 0.48.0",
-]
-
-[[package]]
-name = "iceoryx2-pal-posix"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd2ff4c48a8b992baabb09a573db9446bff89e39a193500dd5c8f8196c241c63"
 dependencies = [
- "bindgen 0.72.1",
+ "bindgen",
  "cc",
- "iceoryx2-pal-concurrency-sync 0.7.0",
- "iceoryx2-pal-configuration 0.7.0",
+ "iceoryx2-pal-concurrency-sync",
+ "iceoryx2-pal-configuration",
  "lazy_static",
  "libc",
  "windows-sys 0.48.0",
@@ -1890,16 +1544,6 @@ name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
-
-[[package]]
-name = "indexmap"
-version = "1.9.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd070e393353796e801d209ad339e89596eb4c8d430d18ede6a1cced8fafbd99"
-dependencies = [
- "autocfg",
- "hashbrown 0.12.3",
-]
 
 [[package]]
 name = "indexmap"
@@ -1939,7 +1583,7 @@ dependencies = [
  "indoc",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -1947,15 +1591,6 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
-
-[[package]]
-name = "itertools"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba291022dbbd398a455acf126c1e341954079855bc60dfdda641363bd6922569"
-dependencies = [
- "either",
-]
 
 [[package]]
 name = "itertools"
@@ -2002,7 +1637,7 @@ checksum = "03343451ff899767262ec32146f6d559dd759fdadf42ff0e227c7c48f72594b4"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -2052,12 +1687,6 @@ name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
-
-[[package]]
-name = "lazycell"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "830d08ce1d1d941e6b30645f1a0eb5643013d835ce3779a5fc208261dbe10f55"
 
 [[package]]
 name = "libbz2-rs-sys"
@@ -2254,7 +1883,7 @@ checksum = "6b191126817b79753855d079efa1edde8df37223073e7119de466e33eea83005"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -2341,7 +1970,7 @@ checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -2392,7 +2021,7 @@ dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -2502,36 +2131,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c26d27bb1aeab65138e4bf7666045169d1717febcc9ff870166be8348b223d0"
 dependencies = [
  "paste",
-]
-
-[[package]]
-name = "os_str_bytes"
-version = "6.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2355d85b9a3786f481747ced0e0ff2ba35213a1f9bd406ed906554d7af805a1"
-
-[[package]]
-name = "ouroboros"
-version = "0.18.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e0f050db9c44b97a94723127e6be766ac5c340c48f2c4bb3ffa11713744be59"
-dependencies = [
- "aliasable",
- "ouroboros_macro",
- "static_assertions",
-]
-
-[[package]]
-name = "ouroboros_macro"
-version = "0.18.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c7028bdd3d43083f6d8d4d5187680d0d3560d54df4cc9d752005268b41e64d0"
-dependencies = [
- "heck 0.4.1",
- "proc-macro2",
- "proc-macro2-diagnostics",
- "quote",
- "syn 2.0.108",
 ]
 
 [[package]]
@@ -2646,7 +2245,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
 dependencies = [
  "proc-macro2",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -2665,19 +2264,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ee95bc4ef87b8d5ba32e8b7714ccc834865276eab0aed5c9958d00ec45f49e8"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "proc-macro2-diagnostics"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af066a9c399a26e020ada66a034357a868728e72cd426f3adcd35f80d88d88c8"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.108",
- "version_check",
- "yansi",
 ]
 
 [[package]]
@@ -2859,12 +2445,6 @@ dependencies = [
 
 [[package]]
 name = "rustc-hash"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
-
-[[package]]
-name = "rustc-hash"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357703d41365b4b27c590e3ed91eabb1b663f07c4c084095e60cbed4362dff0d"
@@ -2955,7 +2535,7 @@ checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3085,12 +2665,6 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "strsim"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73473c0e59e6d5812c5dfe2a064a6444949f089e20eec9a2e5506596494e4623"
-
-[[package]]
-name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
@@ -3110,11 +2684,11 @@ version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4c6bee85a5a24955dc440386795aa378cd9cf82acd5f764469152d2270e581be"
 dependencies = [
- "heck 0.5.0",
+ "heck",
  "proc-macro2",
  "quote",
  "rustversion",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3272,17 +2846,6 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "1.0.109"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
-dependencies = [
- "proc-macro2",
- "quote",
- "unicode-ident",
-]
-
-[[package]]
-name = "syn"
 version = "2.0.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da58917d35242480a05c2897064da0a80589a2a0476c9a3f2fdc83b53502e917"
@@ -3313,7 +2876,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c236d79f20808ca0084bfcd1a2fd6c686216b7f7a0c4fc39deb0cbf5eaab3713"
 dependencies = [
  "cfg-expr",
- "heck 0.5.0",
+ "heck",
  "pkg-config",
  "toml 0.9.8",
  "version-compare",
@@ -3324,44 +2887,6 @@ name = "target-lexicon"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e502f78cdbb8ba4718f566c418c52bc729126ffd16baee5baa718cf25dd5a69a"
-
-[[package]]
-name = "tempfile"
-version = "3.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d31c77bdf42a745371d260a26ca7163f1e0924b64afa0b688e61b5a9fa02f16"
-dependencies = [
- "fastrand",
- "getrandom 0.3.4",
- "once_cell",
- "rustix 1.1.2",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "termcolor"
-version = "1.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
-dependencies = [
- "winapi-util",
-]
-
-[[package]]
-name = "termsize"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f11ff5c25c172608d5b85e2fb43ee9a6d683a7f4ab7f96ae07b3d8b590368fd"
-dependencies = [
- "libc",
- "winapi",
-]
-
-[[package]]
-name = "textwrap"
-version = "0.16.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c13547615a44dc9c452a8a534638acdf07120d4b6847c8178705da06306a3057"
 
 [[package]]
 name = "thiserror"
@@ -3389,7 +2914,7 @@ checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3400,7 +2925,7 @@ checksum = "3ff15c8ecd7de3849db632e14d18d2571fa09dfc5ed93479bc4485c7a517c913"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3415,7 +2940,7 @@ dependencies = [
  "semver",
  "sysinfo",
  "tokio",
- "which 8.0.0",
+ "which",
  "zip",
 ]
 
@@ -3479,16 +3004,7 @@ checksum = "af407857209536a95c8e56f8231ef2c2e2aff839b22e07a1ffcbc617e9db9fa5"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
-]
-
-[[package]]
-name = "toml"
-version = "0.5.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4f7f0dd8d50a853a531c426359045b1998f04219d88799810762cd4ad314234"
-dependencies = [
- "serde",
+ "syn",
 ]
 
 [[package]]
@@ -3509,7 +3025,7 @@ version = "0.9.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0dc8b1fb61449e27716ec0e1bdf0f6b8f3e8f6b05391e8497b8b6d7804ea6d8"
 dependencies = [
- "indexmap 2.12.0",
+ "indexmap",
  "serde_core",
  "serde_spanned 1.0.3",
  "toml_datetime 0.7.3",
@@ -3542,7 +3058,7 @@ version = "0.22.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
 dependencies = [
- "indexmap 2.12.0",
+ "indexmap",
  "serde",
  "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",
@@ -3556,7 +3072,7 @@ version = "0.23.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6485ef6d0d9b5d0ec17244ff7eb05310113c3f316f2d14200d4de56b3cb98f8d"
 dependencies = [
- "indexmap 2.12.0",
+ "indexmap",
  "toml_datetime 0.7.3",
  "toml_parser",
  "winnow",
@@ -3690,7 +3206,7 @@ dependencies = [
  "log",
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
  "wasm-bindgen-shared",
 ]
 
@@ -3725,7 +3241,7 @@ checksum = "9f07d2f20d4da7b26400c9f4a0511e6e0345b040694e8a75bd41d578fa4421d7"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
  "wasm-bindgen-backend",
  "wasm-bindgen-shared",
 ]
@@ -3747,18 +3263,6 @@ checksum = "9367c417a924a74cae129e6a2ae3b47fabb1f8995595ab474029da749a8be120"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "which"
-version = "4.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87ba24419a2078cd2b0f2ede2691b6c66d8e47836da3b6db8265ebad47afbfc7"
-dependencies = [
- "either",
- "home",
- "once_cell",
- "rustix 0.38.44",
 ]
 
 [[package]]
@@ -3899,7 +3403,7 @@ checksum = "f6fc35f58ecd95a9b71c4f2329b911016e6bec66b3f2e6a4aad86bd2e99e2f9b"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3910,7 +3414,7 @@ checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3921,7 +3425,7 @@ checksum = "08990546bf4edef8f431fa6326e032865f27138718c587dc21bc0265bbcb57cc"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -3932,7 +3436,7 @@ checksum = "3f316c4a2570ba26bbec722032c4099d8c8bc095efccdc15688708623367e358"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -4303,12 +3807,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
-name = "yansi"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"
-
-[[package]]
 name = "zerocopy"
 version = "0.8.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4325,7 +3823,7 @@ checksum = "88d2b8d9c68ad2b9e4340d7832716a4d21a22a1154777ad56ea55c51a9cf3831"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -4345,7 +3843,7 @@ checksum = "ce36e65b0d2999d2aafac989fb249189a141aee1f53c612c1f37d72631959f69"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.108",
+ "syn",
 ]
 
 [[package]]
@@ -4363,7 +3861,7 @@ dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "hmac",
- "indexmap 2.12.0",
+ "indexmap",
  "lzma-rust2",
  "memchr",
  "pbkdf2",

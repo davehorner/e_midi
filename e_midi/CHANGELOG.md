@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.15](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.14...e_midi-v0.1.15) - 2026-12-06
+
+### Added
+
+- Lightweight `audio` feature for desktop and Android PCM playback through CPAL.
+- Song selection, play/pause, mute, volume, bounded synthesis, and weak transport handle.
+- `audio-ipc` for the e_midi_shared 0.1.6 / iceoryx2 0.7 JSON event bus.
+- Separate-process interoperability and offline synthesis tests.
+
+### Fixed
+
+- Checked division in native tempo and TUI progress handling for current Clippy.
+
 ## [0.1.14](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.13...e_midi-v0.1.14) - 2026-12-06
 
 ### Added

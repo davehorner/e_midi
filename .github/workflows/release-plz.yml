@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown, aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
@@ -28,6 +28,12 @@ jobs:
         run: cargo check --locked -p e_midi --lib --bins
       - name: Test portable embedded songs
         run: cargo test --locked -p e_midi --lib --no-default-features
+      - name: Test PCM playback and cross-process IPC
+        run: cargo test --locked -p e_midi --lib --no-default-features --features audio-ipc
+      - name: Check PCM and IPC Clippy
+        run: cargo clippy --locked -p e_midi --lib --no-default-features --features audio-ipc -- -D warnings
+      - name: Check Android AAudio library
+        run: cargo check --locked -p e_midi --lib --no-default-features --features audio --target aarch64-linux-android
       - name: Test browser transport and bounded voices
         run: node --test e_midi/tests/browser-audio.test.mjs
       - name: Verify packaged WASM library
