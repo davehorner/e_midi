@@ -895,8 +895,9 @@ dependencies = [
 
 [[package]]
 name = "e_midi"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
+ "anyhow",
  "clap 4.5.50",
  "crossbeam-queue",
  "crossterm 0.29.0",
@@ -908,6 +909,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-player",
  "iceoryx2 0.7.0",
+ "js-sys",
  "log",
  "midir",
  "midly",
@@ -917,6 +919,7 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
+ "wasm-bindgen",
  "which 8.0.0",
  "winapi",
 ]

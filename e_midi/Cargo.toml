@@ -1,6 +1,6 @@
 [package]
 name = "e_midi"
-version = "0.1.13"
+version = "0.1.14"
 edition = "2021"
 authors = ["David Horner"]
 description = "An interactive/CLI/library MIDI player with advanced playback options, looping, and scan modes."
@@ -12,41 +12,70 @@ keywords = ["midi", "music", "audio", "player", "interactive"]
 categories = ["multimedia::audio", "command-line-utilities"]
 rust-version = "1.75"
 
+autobins = false
+
 [features]
-default = []
-uses_gstreamer = ["gstreamer", "gstreamer-player", "glib"]
-uses_rodio = ["rodio"]
+default = ["native"]
+native = ["dep:midir", "dep:crossterm", "dep:ratatui", "dep:clap", "dep:ctrlc", "dep:iceoryx2", "dep:serde", "dep:serde_json", "dep:crossbeam-queue", "dep:dashmap", "dep:musicxml", "dep:rand", "dep:e_midi_shared", "dep:which", "dep:e_grid", "dep:winapi"]
+web = ["dep:wasm-bindgen", "dep:js-sys"]
+uses_gstreamer = ["native", "dep:gstreamer", "dep:gstreamer-player", "dep:glib"]
+uses_rodio = ["native", "dep:rodio"]
 
 [dependencies]
-midir = "0.10.2"
-midly = "0.5.3"
-crossterm = "0.29.0"
-ratatui = "0.29"
-clap = { version = "4.5", features = ["derive"] }
-ctrlc = "3.5"
-iceoryx2 = "0.7"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-crossbeam-queue = "0.3.12"
-dashmap = "6.1.0"
-musicxml = "1.1.2"
+anyhow = "1"
+midir = { version = "0.10.2", optional = true }
+midly = { version = "0.5.3", default-features = false, features = ["std"] }
+crossterm = { version = "0.29.0", optional = true }
+ratatui = { version = "0.29", optional = true }
+clap = { version = "4.5", features = ["derive"], optional = true }
+ctrlc = { version = "3.5", optional = true }
+iceoryx2 = { version = "0.7", optional = true }
+serde = { version = "1.0", features = ["derive"], optional = true }
+serde_json = { version = "1.0", optional = true }
+crossbeam-queue = { version = "0.3.12", optional = true }
+dashmap = { version = "6.1.0", optional = true }
+musicxml = { version = "1.1.2", optional = true }
 rodio = { version = "0.21.1", optional = true }
-rand = "0.9"
+rand = { version = "0.9", optional = true }
 #reqwest = { version = "0.12.20", features = ["blocking"] }
 #quick-xml = "0.37.5"
-e_midi_shared = { version = "0.1.5", features = [] }
+e_midi_shared = { version = "0.1.5", features = [], optional = true }
 log = "0.4.28"
 gstreamer = { version = "0.23.7", optional = true }
 gstreamer-player = { version = "0.23.5", optional = true }
 glib = { version = "0.20.12", optional = true }
-which = "8.0.0"
+which = { version = "8.0.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-e_grid = "0.2.2"
-winapi = "0.3.9"
+e_grid = { version = "0.2.2", optional = true }
+winapi = { version = "0.3.9", optional = true }
 
 [build-dependencies]
-midly = "0.5.3"
-e_midi_shared = { version = "0.1.5", features = [] }
+midly = { version = "0.5.3", default-features = false, features = ["std"] }
+e_midi_shared = { version = "0.1.5", features = [], optional = true }
 # e_midi_shared = { path = "../e_midi_shared" }
-which = "8.0.0"
+which = { version = "8.0.0", optional = true }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+
+[[bin]]
+name = "e_midi"
+path = "src/main.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "e_midi_demo01"
+path = "src/bin/e_midi_demo01.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "e_midi_demo02"
+path = "src/bin/e_midi_demo02.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "e_midi_ipc_player"
+path = "src/bin/e_midi_ipc_player.rs"
+required-features = ["native"]

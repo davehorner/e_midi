@@ -1,5 +1,35 @@
 # e_midi - Interactive MIDI Player
 
+## Lightweight browser library
+
+Use `e_midi` directly from a Rust WASM application:
+
+```toml
+e_midi = { git = "https://github.com/davehorner/e_midi", branch = "codex/wasm-library-player", default-features = false, features = ["web"] }
+```
+
+`e_midi::portable::embedded_songs()` provides the 15 embedded MIDI files (three
+Joplin pieces and twelve short effects). `parse_midi(bytes)` produces a merged
+timeline with tempo changes, programs, overlapping notes, and sustain pedals.
+This portable API also works on desktop without the `web` feature.
+
+On WASM, keep an `e_midi::browser::Player` in your UI state. Call `select(index)`,
+`toggle()` from a click/tap, `mute()`, and `change_volume(delta)`; call `poll()`
+periodically to refresh `playing` and `status`. Audio starts only after a user
+gesture and pauses when the page is hidden. One player per page is supported.
+
+The browser backend uses Web Audio oscillators, 32 bounded voices and a 120 ms
+scheduling window. It loads no SoundFont or sample bank; its simple synthesized
+timbres differ from a full General MIDI synthesizer. Only the selected timeline
+is decoded. Native MIDI output, CLI, TUI and IPC remain available through the
+default `native` feature; disable default features for browser builds.
+
+Validation: `cargo test -p e_midi --lib --no-default-features`,
+`cargo check -p e_midi --lib --no-default-features --features web --target wasm32-unknown-unknown`,
+and `node --test e_midi/tests/browser-audio.test.mjs`.
+
+Embedded MIDI licensing is documented in [midi/README.MIDI.md](midi/README.MIDI.md).
+
 e_midi is more than a simple midi player.  It currently supports .mid and .xml files.
 MusicXML support is very alpha and if you're interested, PRs are welcome!
 
