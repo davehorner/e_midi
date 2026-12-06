@@ -820,11 +820,11 @@ fn render_playback_info(f: &mut Frame, area: Rect, app: &TuiApp, midi_player: &M
         let current_time = info.current_time.load(Ordering::Relaxed);
         let current_tempo = info.tempo.load(Ordering::Relaxed);
         let is_playing = midi_player.is_playing();
-        let progress_pct = if info.total_time > 0 {
-            (current_time * 100 / info.total_time).min(100)
-        } else {
-            0
-        };
+        let progress_pct = current_time
+            .saturating_mul(100)
+            .checked_div(info.total_time)
+            .unwrap_or(0)
+            .min(100);
 
         vec![
             Line::from(format!(

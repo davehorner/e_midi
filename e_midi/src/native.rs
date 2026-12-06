@@ -2027,11 +2027,9 @@ impl MidiPlayer {
         }
 
         let _bpm = 60_000_000 / tempo_usec_per_q;
-        let tempo_usec_per_q = if fallback_bpm > 0 {
-            60_000_000 / fallback_bpm
-        } else {
-            tempo_usec_per_q
-        };
+        let tempo_usec_per_q = 60_000_000u32
+            .checked_div(fallback_bpm)
+            .unwrap_or(tempo_usec_per_q);
 
         // If no track indices given, auto-select best ones
         let selected_indices = if track_indices.is_empty() {
