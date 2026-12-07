@@ -3,9 +3,9 @@ name: CI
 
 on:
   push:
-    branches: [develop, master]
+    branches: [develop, master, "deps/**"]
   pull_request:
-    branches: [develop, master]
+    branches: [develop, master, "deps/**"]
 
 jobs:
   test:

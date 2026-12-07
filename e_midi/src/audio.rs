@@ -603,7 +603,7 @@ fn output(state: Arc<Mutex<Engine>>, rx: mpsc::Receiver<()>) -> anyhow::Result<(
         .ok_or_else(|| anyhow::anyhow!("No audio output device"))?;
     let supported = device.default_output_config()?;
     let config: cpal::StreamConfig = supported.clone().into();
-    state.lock().unwrap().rate = config.sample_rate.0 as f64;
+    state.lock().unwrap().rate = config.sample_rate as f64;
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => stream::<f32>(&device, &config, state.clone())?,
         cpal::SampleFormat::I16 => stream::<i16>(&device, &config, state.clone())?,
@@ -756,11 +756,11 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     state: Arc<Mutex<Engine>>,
-) -> Result<cpal::Stream, cpal::BuildStreamError> {
+) -> Result<cpal::Stream, cpal::Error> {
     let channels = config.channels as usize;
     let errors = state.clone();
     device.build_output_stream(
-        config,
+        *config,
         move |data: &mut [T], info| {
             let mut engine = state.lock().unwrap();
             #[cfg(feature = "network")]
@@ -768,7 +768,7 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 let ts = info.timestamp();
                 let latency = ts
                     .playback
-                    .duration_since(&ts.callback)
+                    .checked_duration_since(ts.callback)
                     .filter(|d| *d <= Duration::from_millis(500))
                     .unwrap_or_default();
                 Instant::now() + latency

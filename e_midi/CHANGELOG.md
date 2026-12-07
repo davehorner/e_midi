@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Upgrade released CPAL to 0.18.2 (upstream Android timing fix), Rodio to 0.23, Midir to 0.11.2, and refresh direct dependencies within the declared Rust-version limit.
+
 - Upgrade iceoryx2 to 0.10.1 and isolate the incompatible JSON event bus as `e_midi_events_v010`. Both IPC peers must upgrade.
 
 ### Fixed

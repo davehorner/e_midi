@@ -120,7 +120,10 @@ impl Estimate {
     }
 }
 pub(crate) fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 pub(crate) fn catalog() -> String {
     let mut h = Sha256::new();
@@ -128,5 +131,8 @@ pub(crate) fn catalog() -> String {
         h.update((s.bytes.len() as u64).to_le_bytes());
         h.update(s.bytes);
     }
-    format!("{:x}", h.finalize())
+    h.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

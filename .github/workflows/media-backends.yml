@@ -1,0 +1,21 @@
+name: Optional media backends
+on:
+  push:
+    branches: [develop, master, "deps/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install audio and GStreamer development libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libclang-dev pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
+      - run: cargo check --locked -p e_midi --lib --features uses_rodio
+      - run: cargo check --locked -p e_midi_shared --features uses_rodio
+      - run: cargo check --locked -p e_midi --lib --features uses_gstreamer
+      - run: cargo check --locked -p e_midi_shared --features uses_gstreamer

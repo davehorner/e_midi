@@ -20,9 +20,9 @@ pub use e_midi_shared::types::{Note, SongInfo, SongType, TrackInfo, XmlSongInfo,
 #[cfg(feature = "uses_rodio")]
 use rodio::Decoder;
 #[cfg(feature = "uses_rodio")]
-use rodio::OutputStream;
+use rodio::DeviceSinkBuilder;
 #[cfg(feature = "uses_rodio")]
-use rodio::Sink;
+use rodio::Player as Sink;
 #[cfg(feature = "uses_rodio")]
 use std::io::Cursor;
 // Global shutdown flag for graceful Ctrl+C handling
@@ -3404,8 +3404,8 @@ impl MidiPlayer {
     pub fn play_embedded_audio(_data: &'static [u8]) -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(feature = "uses_rodio")]
         {
-            let (_stream, stream_handle) = OutputStream::try_default()?;
-            let sink = Sink::try_new(&stream_handle)?;
+            let stream_handle = DeviceSinkBuilder::open_default_sink()?;
+            let sink = Sink::connect_new(&stream_handle.mixer());
             let cursor = Cursor::new(_data);
             let source = Decoder::new(cursor)?;
             sink.append(source);

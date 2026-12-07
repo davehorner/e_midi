@@ -337,26 +337,26 @@ pub fn extract_part_list_mapping(xml_path: &Path) -> HashMap<String, (String, u8
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => match e.name().as_ref() {
-                b"part-list" => in_part_list = true,
-                b"score-part" if in_part_list => {
+                "part-list" => in_part_list = true,
+                "score-part" if in_part_list => {
                     in_score_part = true;
                     current_id = e
                         .attributes()
                         .filter_map(|a| a.ok())
-                        .find(|a| a.key.as_ref() == b"id")
-                        .and_then(|a| std::str::from_utf8(&a.value).ok().map(|s| s.to_string()));
+                        .find(|a| a.key.as_ref() == "id")
+                        .map(|a| a.value.into_owned());
                     current_name = None;
                     current_virtual_name = None;
                 }
-                b"part-name" if in_score_part => {
+                "part-name" if in_score_part => {
                     if let Ok(Event::Text(t)) = reader.read_event_into(&mut buf) {
-                        let name = t.escape_ascii().to_string();
+                        let name = t.as_ref().to_owned();
                         current_name = Some(name.trim().to_string());
                     }
                 }
-                b"virtual-name" if in_score_part => {
+                "virtual-name" if in_score_part => {
                     if let Ok(Event::Text(t)) = reader.read_event_into(&mut buf) {
-                        let vname = t.escape_ascii().to_string();
+                        let vname = t.as_ref().to_owned();
                         current_virtual_name = Some(vname.trim().to_string());
                     }
                 }
@@ -364,7 +364,7 @@ pub fn extract_part_list_mapping(xml_path: &Path) -> HashMap<String, (String, u8
             },
             Ok(Event::End(ref e)) => {
                 match e.name().as_ref() {
-                    b"score-part" if in_score_part => {
+                    "score-part" if in_score_part => {
                         if let Some(id) = current_id.take() {
                             // Prefer part-name if it maps to a known program, else try virtual-name
                             let mut name =
@@ -385,7 +385,7 @@ pub fn extract_part_list_mapping(xml_path: &Path) -> HashMap<String, (String, u8
                         }
                         in_score_part = false;
                     }
-                    b"part-list" => break,
+                    "part-list" => break,
                     _ => {}
                 }
             }
@@ -401,3 +401,28 @@ pub fn extract_part_list_mapping(xml_path: &Path) -> HashMap<String, (String, u8
 // Types are available in the crate root; no import needed.
 
 // All MusicXML logic moved to musicxml.rs
+
+#[cfg(test)]
+mod part_list_tests {
+    use super::*;
+
+    #[test]
+    fn extracts_utf8_part_names_and_virtual_instrument_fallback() {
+        let path = std::env::temp_dir().join(format!(
+            "e-midi-part-list-{}-{}.xml",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&path, r#"<score-partwise><part-list>
+          <score-part id="P1"><part-name>Flute</part-name></score-part>
+          <score-part id="P2"><part-name>未知</part-name><virtual-instrument><virtual-name>Violin</virtual-name></virtual-instrument></score-part>
+        </part-list></score-partwise>"#).unwrap();
+        let parts = extract_part_list_mapping(&path);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(parts.get("P1"), Some(&("Flute".into(), 73)));
+        assert_eq!(parts.get("P2"), Some(&("Violin".into(), 40)));
+    }
+}

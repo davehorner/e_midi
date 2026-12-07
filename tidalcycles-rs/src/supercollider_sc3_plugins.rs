@@ -54,7 +54,7 @@ fn extract_zip(zip_path: &str, extract_to: &str) -> io::Result<()> {
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let outpath = Path::new(extract_to).join(file.name());
+        let outpath = Path::new(extract_to).join(file.name()?.as_ref());
 
         if file.is_dir() {
             fs::create_dir_all(&outpath)?;

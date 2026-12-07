@@ -37,7 +37,7 @@ async fn main() -> anyhow::Result<()> {
     {
         use std::ffi::OsStr;
         use sysinfo::{Signal, System};
-        let mut system = System::new_all();
+        let mut system = System::new_all()?;
         system.refresh_all();
         let mut ghci_found = false;
         for process in system.processes_by_name(OsStr::new("ghci.exe")) {
@@ -78,7 +78,7 @@ async fn main() -> anyhow::Result<()> {
     {
         use std::ffi::OsStr;
         use sysinfo::{Signal, System};
-        let mut system = System::new_all();
+        let mut system = System::new_all()?;
         system.refresh_all();
         let mut ghci_found = false;
         for process in system.processes_by_name(OsStr::new("ghci")) {

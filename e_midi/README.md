@@ -4,7 +4,7 @@
 
 Version 0.2.0 adds optional `network`, `zeroconf-discovery`, and `web-network` features for native and browser participants, late-join catch-up, alternating bars, score parts and group/unison arrangements. See [network setup and limitations](https://github.com/davehorner/e_midi/blob/master/support/NETWORK_PLAYBACK.md).
 
-IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade. Android discovery/output timing currently require application-level dependency patches maintained in the Visible Dave viewer, which published libraries cannot propagate to consumers.
+IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade. Android automatic discovery requires the application-level zeroconf patch maintained in the Visible Dave viewer. Audio uses released CPAL 0.18.2 without a CPAL patch.
 
 ## Lightweight browser library
 

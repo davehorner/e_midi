@@ -12,14 +12,14 @@ categories = ["multimedia::audio","multimedia"]
 keywords = ["tidalcycles", "osc", "music", "audio", "live-coding"]
 
 [dependencies]
-anyhow = "1.0.100"
-ctrlc = "3.5.0"
-dirs = "6.0.0"
+anyhow = "1.0.105"
+ctrlc = "3.5.4"
+dirs = "7.0.0"
 rosc = "0.11.4"
 scopeguard = "1.2.0"
-semver = "1.0.27"
-sysinfo = "0.37.2"
-tokio = { version = "1.48.0", features = [
+semver = "1.0.28"
+sysinfo = "0.40.5"
+tokio = { version = "1.54.1", features = [
   "io-util",
   "process",
   "time",
@@ -27,5 +27,5 @@ tokio = { version = "1.48.0", features = [
   "signal",
   "rt-multi-thread",
 ] }
-which = "8.0.0"
-zip = "6.0.0"
+which = "8.0.7"
+zip = "9.9.0"

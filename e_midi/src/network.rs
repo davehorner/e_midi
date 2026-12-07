@@ -1332,6 +1332,10 @@ mod tests {
     }
     #[test]
     fn song_and_catalog_hashes_are_stable_and_distinct() {
+        assert_eq!(
+            hash(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         assert_eq!(catalog().len(), 64);
         assert_ne!(
             hash(embedded_songs()[0].bytes),

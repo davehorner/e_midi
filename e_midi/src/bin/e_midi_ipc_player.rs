@@ -6,7 +6,7 @@ use e_midi::MidiPlayer;
 use e_midi_shared::ipc_protocol::MidiNoteEvent;
 use e_midi_shared::midi::gm_instrument_name;
 use iceoryx2::prelude::*;
-use rand::Rng;
+use rand::RngExt;
 use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

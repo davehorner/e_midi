@@ -144,7 +144,7 @@ This is instrumental MIDI playback; the files contain no sung vocal recording.
   subsequent phone samples were about +0.9 to +2.1 ms. These are software clock
   estimates, not microphone measurements.
 - The initial live test exposed CPAL 0.16's mixed Android timestamp origins;
-  the viewer’s application-level CPAL patch fixes that before scheduling output samples.
+  that historical workaround is replaced by released CPAL 0.18.2 with upstream timestamp fixes.
 
 Library tests cover tempo/meter changes, alternating PCM with sustained notes,
 scheduled starts/cancellation, actual Zenoh TCP peers and cross-process iceoryx2.
@@ -154,14 +154,13 @@ The e_midi 0.2.0 source is release preparation. The viewer’s zeroconf/CPAL pat
 
 ## Android dependency patches
 
-e_midi itself has no vendored dependencies. Upstream CPAL 0.16.0 supports Android audio, and `network` supports explicit endpoints without zeroconf. Upstream zeroconf 0.18.0 lacks an Android backend: do not enable `zeroconf-discovery` on Android unless the application supplies the patch. The CPAL Android output-clock fix is required for the synchronized timing validated in our live tests.
+CPAL 0.18.2 is used directly from crates.io. It includes the upstream AAudio clock-origin and hardware-frame projection fixes; no CPAL patch is required. Android networking with explicit host addresses uses upstream dependencies.
 
-The patches are maintained in [Visible Dave’s vendor directory](https://github.com/davehorner/1-visible-dave/tree/main/vendor). Copy `zeroconf` and `cpal` into your application’s vendor directory, then configure the final application workspace:
+Automatic Android discovery still requires the viewer's [zeroconf Android NSD patch](https://github.com/davehorner/1-visible-dave/tree/main/vendor/zeroconf). Copy that directory into your application and configure:
 
 ```toml
 [patch.crates-io]
 zeroconf = { path = "vendor/zeroconf" }
-cpal = { path = "vendor/cpal" }
 ```
 
-Cargo patches do not propagate from a published library. Follow the viewer’s [zeroconf integration instructions](https://github.com/davehorner/1-visible-dave/blob/main/vendor/zeroconf/VENDOR.md) to package/initialize the Java NSD bridge and retain its JNI methods. The [CPAL patch notes](https://github.com/davehorner/1-visible-dave/blob/main/vendor/cpal/VENDOR.md) explain the timestamp correction. Desktop and browser consumers need neither Android patch.
+Follow its VENDOR.md for Java/JNI initialization and R8 requirements. Cargo patches do not propagate from published libraries.

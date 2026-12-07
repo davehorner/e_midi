@@ -181,15 +181,15 @@ pub fn play_media_file(
     #[cfg(all(not(feature = "uses_gstreamer"), feature = "uses_rodio"))]
     {
         use rodio::Decoder;
-        use rodio::OutputStream;
-        use rodio::Sink;
+        use rodio::DeviceSinkBuilder;
+        use rodio::Player as Sink;
         use std::io::Cursor;
-        let (_stream, stream_handle) = OutputStream::try_default()?;
-        let sink = Arc::new(Sink::try_new(&stream_handle)?);
+        let stream_handle = DeviceSinkBuilder::open_default_sink()?;
+        let sink = Arc::new(Sink::connect_new(&stream_handle.mixer()));
         let source: Box<dyn rodio::Source<Item = f32> + Send> = if let Some(bytes) = bytes {
-            Box::new(Decoder::new(Cursor::new(bytes))?.convert_samples())
+            Box::new(Decoder::new(Cursor::new(bytes.to_vec()))?)
         } else if let Some(path) = file_path {
-            Box::new(Decoder::new(std::fs::File::open(path)?)?.convert_samples())
+            Box::new(Decoder::new(std::fs::File::open(path)?)?)
         } else {
             return Err("No data for rodio playback".into());
         };
