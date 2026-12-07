@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Synchronized native and browser LAN playback, score-derived bars, parts, group arrangements, and late-join catch-up.
-- Optional Zenoh networking and zeroconf discovery, with vendored Android NSD support.
+- Optional Zenoh networking and zeroconf discovery. Android NSD support requires the consumer-side zeroconf patch documented in support/NETWORK_PLAYBACK.md.
 
 ### Changed
 
