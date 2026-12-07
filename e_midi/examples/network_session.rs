@@ -5,6 +5,12 @@ use std::time::{Duration, Instant};
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let host = args.get(1).is_some_and(|s| s == "host");
+    // Optional duration allows drift tests longer than the default smoke run.
+    let seconds = args
+        .get(2)
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|s| *s >= 30)
+        .unwrap_or(110);
     let mut p = Player::default();
     p.start_network(if host {
         Options::host()
@@ -14,7 +20,7 @@ fn main() {
     let start = Instant::now();
     let mut played = false;
     let mut paused = false;
-    while start.elapsed() < Duration::from_secs(110) {
+    while start.elapsed() < Duration::from_secs(seconds) {
         p.poll();
         let s = p.network_status();
         println!("{}", serde_json::to_string(&s).unwrap());
@@ -26,7 +32,7 @@ fn main() {
             p.play_together();
             played = true;
         }
-        if host && played && !paused && start.elapsed() > Duration::from_secs(90) {
+        if host && played && !paused && start.elapsed() > Duration::from_secs(seconds - 20) {
             p.pause_together();
             paused = true;
         }
