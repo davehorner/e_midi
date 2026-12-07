@@ -154,3 +154,7 @@ required-features = ["native"]
 name = "e_midi_ipc_player"
 path = "src/bin/e_midi_ipc_player.rs"
 required-features = ["native"]
+
+[[example]]
+name = "network_session"
+required-features = ["network"]

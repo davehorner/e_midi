@@ -1,6 +1,7 @@
 [workspace]
 members = ["e_midi_shared", "e_midi", "tidalcycles-rs"]
 resolver = "2"
+exclude = ["vendor/zeroconf", "vendor/cpal"]
 
 [patch.crates-io]
 zeroconf = { path = "vendor/zeroconf" }
