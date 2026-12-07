@@ -602,7 +602,7 @@ fn output(state: Arc<Mutex<Engine>>, rx: mpsc::Receiver<()>) -> anyhow::Result<(
         .default_output_device()
         .ok_or_else(|| anyhow::anyhow!("No audio output device"))?;
     let supported = device.default_output_config()?;
-    let config: cpal::StreamConfig = supported.clone().into();
+    let config: cpal::StreamConfig = supported.into();
     state.lock().unwrap().rate = config.sample_rate as f64;
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => stream::<f32>(&device, &config, state.clone())?,
