@@ -1,13 +1,15 @@
-26/12/06|ea078e3|0.1.15
-## [0.1.15](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.14...e_midi-v0.1.15) - 2026-12-06
+26/12/07|9b780ec|0.2.0
+## [0.2.0] - 2026-12-07
 
 ### Added
 
-- Lightweight `audio` feature for desktop and Android PCM playback through CPAL.
-- Song selection, play/pause, mute, volume, bounded synthesis, and weak transport handle.
-- `audio-ipc` for the e_midi_shared 0.1.6 / iceoryx2 0.7 JSON event bus.
-- Separate-process interoperability and offline synthesis tests.
+- Synchronized native and browser LAN playback, score-derived bars, parts, group arrangements, and late-join catch-up.
+- Optional Zenoh networking and zeroconf discovery, with vendored Android NSD support.
+
+### Changed
+
+- Upgrade iceoryx2 to 0.10.1 and isolate the incompatible JSON event bus as `e_midi_events_v010`. Both IPC peers must upgrade.
 
 ### Fixed
 
-- Checked division in native tempo and TUI progress handling for current Clippy.
+- Windows delayed WebSocket handshakes and padded IPC payload decoding.

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- Synchronized native and browser LAN playback, score-derived bars, parts, group arrangements, and late-join catch-up.
+- Optional Zenoh networking and zeroconf discovery, with vendored Android NSD support.
+
+### Changed
+
+- Upgrade iceoryx2 to 0.10.1 and isolate the incompatible JSON event bus as `e_midi_events_v010`. Both IPC peers must upgrade.
+
+### Fixed
+
+- Windows delayed WebSocket handshakes and padded IPC payload decoding.
+
 ## [0.1.15](https://github.com/davehorner/e_midi/compare/e_midi-v0.1.14...e_midi-v0.1.15) - 2026-12-06
 
 ### Added

@@ -1,6 +1,6 @@
 [package]
 name = "e_midi"
-version = "0.1.15"
+version = "0.2.0"
 edition = "2021"
 authors = ["David Horner"]
 description = "An interactive/CLI/library MIDI player with advanced playback options, looping, and scan modes."
@@ -10,7 +10,65 @@ homepage = "https://github.com/davehorner/e_midi/"
 repository = "https://github.com/davehorner/e_midi/"
 keywords = ["midi", "music", "audio", "player", "interactive"]
 categories = ["multimedia::audio", "command-line-utilities"]
-rust-version = "1.75"
+rust-version = "1.89"
+# Keep local experiments and media out of published crates.
+include = [
+  "CHANGELOG.md",
+  "Cargo.toml",
+  "LAST_RELEASE",
+  "README.md",
+  "build.rs",
+  "build_native.rs",
+  "examples/demo_focus_resize_move_play_resume.rs",
+  "examples/inspect_score.rs",
+  "examples/musicxml_to_timeline.rs",
+  "examples/network_session.rs",
+  "examples/simple.rs",
+  "midi/0-song-entertainer.mid",
+  "midi/1-song-maple.mid",
+  "midi/2-song-winners.mid",
+  "midi/README.MIDI.md",
+  "midi/alert.mid",
+  "midi/coin.mid",
+  "midi/confirm.mid",
+  "midi/error.mid",
+  "midi/error_2.mid",
+  "midi/notice.mid",
+  "midi/panic.mid",
+  "midi/panic_2.mid",
+  "midi/powerup.mid",
+  "midi/success.mid",
+  "midi/success_2.mid",
+  "midi/warning.mid",
+  "src/arrangement.rs",
+  "src/audio.rs",
+  "src/audio_ipc.rs",
+  "src/bin/e_midi_demo01.rs",
+  "src/bin/e_midi_demo02.rs",
+  "src/bin/e_midi_ipc_player.rs",
+  "src/browser.rs",
+  "src/browser_audio.js",
+  "src/browser_gateway.rs",
+  "src/browser_session.rs",
+  "src/cli.rs",
+  "src/ipc/events.rs",
+  "src/ipc/mod.rs",
+  "src/ipc/music_sync_publisher.rs",
+  "src/ipc/music_sync_subscriber.rs",
+  "src/ipc/publisher.rs",
+  "src/ipc/service.rs",
+  "src/ipc/subscriber.rs",
+  "src/ipc/types.rs",
+  "src/lib.rs",
+  "src/main.rs",
+  "src/native.rs",
+  "src/network.rs",
+  "src/portable.rs",
+  "src/session.rs",
+  "src/tui.rs",
+  "src/types.rs",
+  "tests/browser-audio.test.mjs"
+]
 
 autobins = false
 
@@ -18,12 +76,16 @@ autobins = false
 default = ["native"]
 native = ["dep:midir", "dep:crossterm", "dep:ratatui", "dep:clap", "dep:ctrlc", "dep:iceoryx2", "dep:serde", "dep:serde_json", "dep:crossbeam-queue", "dep:dashmap", "dep:musicxml", "dep:rand", "dep:e_midi_shared", "dep:which", "dep:e_grid", "dep:winapi"]
 web = ["dep:wasm-bindgen", "dep:js-sys"]
+web-network = ["web", "dep:web-sys", "dep:serde", "dep:serde_json", "dep:sha2"]
 audio = ["dep:cpal"]
 audio-ipc = ["audio", "dep:e_midi_shared", "dep:iceoryx2", "dep:serde_json"]
+network = ["audio", "dep:tungstenite", "dep:getrandom", "dep:zenoh", "dep:serde", "dep:serde_json", "dep:sha2"]
+zeroconf-discovery = ["network", "dep:zeroconf"]
 uses_gstreamer = ["native", "dep:gstreamer", "dep:gstreamer-player", "dep:glib"]
 uses_rodio = ["native", "dep:rodio"]
 
 [dependencies]
+sha2 = { version = "0.10", optional = true }
 anyhow = "1"
 midir = { version = "0.10.2", optional = true }
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
@@ -31,7 +93,7 @@ crossterm = { version = "0.29.0", optional = true }
 ratatui = { version = "0.29", optional = true }
 clap = { version = "4.5", features = ["derive"], optional = true }
 ctrlc = { version = "3.5", optional = true }
-iceoryx2 = { version = "0.7", optional = true }
+iceoryx2 = { version = "=0.10.1", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 crossbeam-queue = { version = "0.3.12", optional = true }
@@ -41,7 +103,7 @@ rodio = { version = "0.21.1", optional = true }
 rand = { version = "0.9", optional = true }
 #reqwest = { version = "0.12.20", features = ["blocking"] }
 #quick-xml = "0.37.5"
-e_midi_shared = { version = "0.1.6", features = [], optional = true }
+e_midi_shared = { version = "0.2.0", path = "../e_midi_shared", features = [], optional = true }
 log = "0.4.28"
 gstreamer = { version = "0.23.7", optional = true }
 gstreamer-player = { version = "0.23.5", optional = true }
@@ -54,16 +116,24 @@ winapi = { version = "0.3.9", optional = true }
 
 [build-dependencies]
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
-e_midi_shared = { version = "0.1.6", features = [], optional = true }
+e_midi_shared = { version = "0.2.0", path = "../e_midi_shared", features = [], optional = true }
 # e_midi_shared = { path = "../e_midi_shared" }
 which = { version = "8.0.0", optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = ["WebSocket", "MessageEvent", "Event", "ErrorEvent"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 cpal = { version = "0.16", optional = true }
+zenoh = { version = "=1.10.2", default-features = false, features = ["transport_tcp"], optional = true }
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"], optional = true }
+getrandom = { version = "0.3", optional = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies.zeroconf]
+version = "=0.18.0"
+optional = true
 
 [[bin]]
 name = "e_midi"

@@ -2,6 +2,20 @@ use anyhow::{ensure, Result};
 use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 use std::collections::VecDeque;
 
+/// Human-readable labels for the source MIDI track names; preserves other names.
+pub fn part_display_name(name: &str) -> String {
+    if name.starts_with("up:") {
+        "Upper part (higher notes)".into()
+    } else if name.starts_with("down:") {
+        "Lower part (lower notes)".into()
+    } else {
+        name.into()
+    }
+}
+
+type ActiveNote = (f32, u8, u8, u16); // start, velocity, program, source part
+type SustainedNote = (u8, f32, u8, u8, u16); // key plus active note fields
+
 pub struct Song {
     pub title: &'static str,
     pub bytes: &'static [u8],
@@ -40,10 +54,32 @@ pub struct PlaybackNote {
     pub key: u8,
     pub velocity: u8,
     pub program: u8,
+    pub part: u16,
 }
+
+#[derive(Clone, Debug)]
+pub struct MusicalPart {
+    pub id: u16,
+    pub name: String,
+    pub channels: Vec<u8>,
+    pub programs: Vec<u8>,
+    pub note_count: usize,
+    pub key_range: (u8, u8),
+}
+#[derive(Clone, Debug)]
 pub struct Timeline {
     pub notes: Vec<PlaybackNote>,
+    pub parts: Vec<MusicalPart>,
     pub duration: f32,
+    /// Measure starts in seconds, integrated from MIDI ticks, tempo and meter.
+    pub bar_starts: Vec<f64>,
+}
+impl Timeline {
+    pub fn bar_at(&self, seconds: f64) -> usize {
+        self.bar_starts
+            .partition_point(|&t| t <= seconds)
+            .saturating_sub(1)
+    }
 }
 
 /// Merge tracks before integrating tempo, so tempo changes apply globally.
@@ -58,22 +94,35 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
     };
     ensure!(ticks.as_int() > 0, "Invalid MIDI timing");
     let mut events = Vec::new();
-    for track in &smf.tracks {
+    ensure!(smf.tracks.len() <= 1024, "Too many MIDI tracks");
+    let mut names = Vec::new();
+    for (part, track) in smf.tracks.iter().enumerate() {
+        let name = track
+            .iter()
+            .find_map(|e| {
+                if let TrackEventKind::Meta(MetaMessage::TrackName(n)) = e.kind {
+                    Some(String::from_utf8_lossy(n).trim().to_owned())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| format!("Track {}", part + 1));
+        names.push(name);
         let mut tick = 0u64;
         for event in track {
             tick += event.delta.as_int() as u64;
-            events.push((tick, event.kind));
+            events.push((tick, event.kind, part as u16));
         }
     }
     events.sort_by_key(|e| e.0);
-    let mut active: Vec<VecDeque<(f32, u8, u8)>> = (0..2048).map(|_| VecDeque::new()).collect();
-    let mut held: Vec<Vec<(u8, f32, u8, u8)>> = (0..16).map(|_| Vec::new()).collect();
+    let mut active: Vec<VecDeque<ActiveNote>> = (0..2048).map(|_| VecDeque::new()).collect();
+    let mut held: Vec<Vec<SustainedNote>> = (0..16).map(|_| Vec::new()).collect();
     let mut sustain = [false; 16];
     let mut programs = [0u8; 16];
     let mut notes = Vec::new();
     let (mut previous, mut seconds, mut tempo) = (0, 0f64, 500_000u32);
     let finish =
-        |notes: &mut Vec<PlaybackNote>, channel, key, start, velocity, program, end: f32| {
+        |notes: &mut Vec<PlaybackNote>, channel, key, start, velocity, program, end: f32, part| {
             notes.push(PlaybackNote {
                 start,
                 duration: (end - start).max(0.015),
@@ -81,9 +130,10 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
                 key,
                 velocity,
                 program,
+                part,
             });
         };
-    for (tick, event) in events {
+    for &(tick, event, part) in &events {
         seconds += (tick - previous) as f64 * tempo as f64 / ticks.as_int() as f64 / 1_000_000.;
         previous = tick;
         let now = seconds as f32;
@@ -98,13 +148,16 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
                     MidiMessage::ProgramChange { program } => programs[ch] = program.as_int(),
                     MidiMessage::NoteOn { key, vel } if vel.as_int() > 0 => active
                         [ch * 128 + key.as_int() as usize]
-                        .push_back((now, vel.as_int(), programs[ch])),
+                        .push_back((now, vel.as_int(), programs[ch], part)),
                     MidiMessage::NoteOff { key, .. } | MidiMessage::NoteOn { key, .. } => {
-                        if let Some((start, vel, program)) =
-                            active[ch * 128 + key.as_int() as usize].pop_front()
-                        {
+                        let queue = &mut active[ch * 128 + key.as_int() as usize];
+                        let note = queue
+                            .iter()
+                            .position(|n| n.3 == part)
+                            .and_then(|i| queue.remove(i));
+                        if let Some((start, vel, program, note_part)) = note {
                             if sustain[ch] {
-                                held[ch].push((key.as_int(), start, vel, program));
+                                held[ch].push((key.as_int(), start, vel, program, note_part));
                             } else {
                                 finish(
                                     &mut notes,
@@ -114,6 +167,7 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
                                     vel,
                                     program,
                                     now,
+                                    note_part,
                                 );
                             }
                         }
@@ -121,8 +175,10 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
                     MidiMessage::Controller { controller, value } if controller.as_int() == 64 => {
                         sustain[ch] = value.as_int() >= 64;
                         if !sustain[ch] {
-                            for (key, start, vel, program) in held[ch].drain(..) {
-                                finish(&mut notes, ch as u8, key, start, vel, program, now);
+                            for (key, start, vel, program, note_part) in held[ch].drain(..) {
+                                finish(
+                                    &mut notes, ch as u8, key, start, vel, program, now, note_part,
+                                );
                             }
                         }
                     }
@@ -133,7 +189,7 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
         }
     }
     for (i, queue) in active.iter_mut().enumerate() {
-        for (start, vel, program) in queue.drain(..) {
+        for (start, vel, program, part) in queue.drain(..) {
             finish(
                 &mut notes,
                 (i / 128) as u8,
@@ -142,11 +198,12 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
                 vel,
                 program,
                 seconds as f32,
+                part,
             );
         }
     }
     for (ch, queue) in held.iter_mut().enumerate() {
-        for (key, start, vel, program) in queue.drain(..) {
+        for (key, start, vel, program, part) in queue.drain(..) {
             finish(
                 &mut notes,
                 ch as u8,
@@ -155,6 +212,7 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
                 vel,
                 program,
                 seconds as f32,
+                part,
             );
         }
     }
@@ -167,18 +225,172 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
         !notes.is_empty() && duration.is_finite(),
         "MIDI contains no playable notes"
     );
+    let mut parts = Vec::new();
+    for (id, name) in names.into_iter().enumerate() {
+        let selected: Vec<_> = notes.iter().filter(|n| n.part == id as u16).collect();
+        if selected.is_empty() {
+            continue;
+        }
+        let mut channels: Vec<_> = selected.iter().map(|n| n.channel).collect();
+        channels.sort();
+        channels.dedup();
+        let mut programs: Vec<_> = selected.iter().map(|n| n.program).collect();
+        programs.sort();
+        programs.dedup();
+        parts.push(MusicalPart {
+            id: id as u16,
+            name,
+            channels,
+            programs,
+            note_count: selected.len(),
+            key_range: (
+                selected.iter().map(|n| n.key).min().unwrap(),
+                selected.iter().map(|n| n.key).max().unwrap(),
+            ),
+        });
+    }
+    let bar_events: Vec<_> = events
+        .iter()
+        .map(|&(tick, event, _)| (tick, event))
+        .collect();
     Ok(Timeline {
         notes,
+        parts,
         duration: duration + 0.25,
+        bar_starts: bar_boundaries(&bar_events, ticks.as_int(), (duration + 0.25) as f64)?,
     })
+}
+
+fn bar_boundaries(events: &[(u64, TrackEventKind<'_>)], ppq: u16, end: f64) -> Result<Vec<f64>> {
+    let (mut previous, mut seconds, mut tempo) = (0u64, 0f64, 500_000u32);
+    let mut bar_ticks = ppq as f64 * 4.; // MIDI's default meter is 4/4.
+    let mut next = 0f64;
+    let mut bars = Vec::new();
+    for &(tick, event) in events {
+        let per_tick = tempo as f64 / ppq as f64 / 1_000_000.;
+        while next <= tick as f64 {
+            ensure!(bars.len() < 100_000, "Too many MIDI bars");
+            bars.push(seconds + (next - previous as f64) * per_tick);
+            next += bar_ticks;
+        }
+        seconds += (tick - previous) as f64 * per_tick;
+        previous = tick;
+        match event {
+            TrackEventKind::Meta(MetaMessage::Tempo(t)) => {
+                ensure!(t.as_int() > 0, "Invalid tempo");
+                tempo = t.as_int();
+            }
+            TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => {
+                ensure!(n > 0 && d <= 10, "Unsupported MIDI time signature");
+                // A meter change begins a new measure, including when it truncates the old one.
+                if bars.last().is_none_or(|last| (seconds - last).abs() > 1e-8) {
+                    ensure!(bars.len() < 100_000, "Too many MIDI bars");
+                    bars.push(seconds);
+                }
+                bar_ticks = ppq as f64 * n as f64 * 4. / (1u32 << d) as f64;
+                next = tick as f64 + bar_ticks;
+            }
+            _ => {}
+        }
+    }
+    let per_tick = tempo as f64 / ppq as f64 / 1_000_000.;
+    while seconds + (next - previous as f64) * per_tick < end {
+        ensure!(bars.len() < 100_000, "Too many MIDI bars");
+        bars.push(seconds + (next - previous as f64) * per_tick);
+        next += bar_ticks;
+    }
+    Ok(bars)
 }
 
 pub fn embedded_songs() -> &'static [Song] {
     SONGS
 }
+/// Small, shared metadata cache; avoids reparsing MIDI when rendering controls.
+pub fn song_parts(index: usize) -> &'static [MusicalPart] {
+    static PARTS: std::sync::OnceLock<Vec<Vec<MusicalPart>>> = std::sync::OnceLock::new();
+    &PARTS.get_or_init(|| {
+        SONGS
+            .iter()
+            .map(|s| parse_midi(s.bytes).map(|t| t.parts).unwrap_or_default())
+            .collect()
+    })[index.min(SONGS.len() - 1)]
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn overlapping_same_channel_notes_retain_their_source_parts() {
+        use midly::{Format, Header, TrackEvent};
+        let track = |length| {
+            vec![
+                TrackEvent {
+                    delta: 0.into(),
+                    kind: TrackEventKind::Midi {
+                        channel: 0.into(),
+                        message: MidiMessage::NoteOn {
+                            key: 60.into(),
+                            vel: 100.into(),
+                        },
+                    },
+                },
+                TrackEvent {
+                    delta: length,
+                    kind: TrackEventKind::Midi {
+                        channel: 0.into(),
+                        message: MidiMessage::NoteOff {
+                            key: 60.into(),
+                            vel: 0.into(),
+                        },
+                    },
+                },
+            ]
+        };
+        let smf = Smf {
+            header: Header::new(Format::Parallel, Timing::Metrical(480.into())),
+            tracks: vec![track(480.into()), track(240.into())],
+        };
+        let mut bytes = Vec::new();
+        smf.write_std(&mut bytes).unwrap();
+        let s = parse_midi(&bytes).unwrap();
+        assert_eq!(s.parts.len(), 2);
+        assert_eq!(s.notes.iter().find(|n| n.part == 0).unwrap().duration, 0.5);
+        assert_eq!(s.notes.iter().find(|n| n.part == 1).unwrap().duration, 0.25);
+    }
+    #[test]
+    fn bars_follow_meter_and_tempo_changes() {
+        use midly::{Format, Header, TrackEvent};
+        let midi = Smf {
+            header: Header::new(Format::SingleTrack, Timing::Metrical(480.into())),
+            tracks: vec![vec![
+                TrackEvent {
+                    delta: 0.into(),
+                    kind: TrackEventKind::Meta(MetaMessage::TimeSignature(2, 2, 24, 8)),
+                },
+                TrackEvent {
+                    delta: 960.into(),
+                    kind: TrackEventKind::Meta(MetaMessage::TimeSignature(3, 2, 24, 8)),
+                },
+                TrackEvent {
+                    delta: 480.into(),
+                    kind: TrackEventKind::Meta(MetaMessage::Tempo(1_000_000.into())),
+                },
+                TrackEvent {
+                    delta: 2400.into(),
+                    kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
+                },
+            ]],
+        };
+        let mut events = Vec::new();
+        let mut tick = 0;
+        for e in &midi.tracks[0] {
+            tick += e.delta.as_int() as u64;
+            events.push((tick, e.kind));
+        }
+        assert_eq!(
+            bar_boundaries(&events, 480, 6.75).unwrap(),
+            vec![0., 1., 3.5, 6.5]
+        );
+    }
     #[test]
     fn embedded_library_parses_with_finite_ordered_notes() {
         assert_eq!(SONGS.len(), 15);

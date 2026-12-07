@@ -1,11 +1,17 @@
 # e_midi - Interactive MIDI Player
 
+## Synchronized LAN playback
+
+Version 0.2.0 adds optional `network`, `zeroconf-discovery`, and `web-network` features for native and browser participants, late-join catch-up, alternating bars, score parts and group/unison arrangements. See [network setup and limitations](https://github.com/davehorner/e_midi/blob/master/support/NETWORK_PLAYBACK.md).
+
+IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade. Android discovery/output timing currently require the workspace vendor patches, which published libraries cannot propagate to consumers.
+
 ## Lightweight browser library
 
 Use `e_midi` directly from a Rust WASM application:
 
 ```toml
-e_midi = { version = "0.1.15", default-features = false, features = ["web"] }
+e_midi = { version = "0.2.0", default-features = false, features = ["web"] }
 ```
 
 `e_midi::portable::embedded_songs()` provides the 15 embedded MIDI files (three
@@ -474,9 +480,9 @@ For details and a full index of available sounds, see [README.MIDI.md](midi/READ
 
 ```toml
 # Desktop with e_midi_shared 0.1.6 / iceoryx2 0.7 JSON IPC:
-e_midi = { version = "0.1.15", default-features = false, features = ["audio-ipc"] }
+e_midi = { version = "0.2.0", default-features = false, features = ["audio-ipc"] }
 # Android 8+ with AAudio (iceoryx2 0.7 has no Android platform backend):
-# e_midi = { version = "0.1.15", default-features = false, features = ["audio"] }
+# e_midi = { version = "0.2.0", default-features = false, features = ["audio"] }
 ```
 
 `e_midi::audio::Player` provides selection, toggle, mute, volume and poll methods,

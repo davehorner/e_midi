@@ -87,10 +87,17 @@ mod tests {
     use super::*;
     #[test]
     fn legacy_payload_round_trips_across_processes() {
-        let name = format!("e_midi_audio_test_{}", std::process::id());
+        let name = format!(
+            "e_midi_audio_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
         let mut player = crate::audio::Player::default();
         player.enable_ipc_named(&name);
-        for _ in 0..100 {
+        for _ in 0..250 {
             if player.ipc_status() == "IPC connected" {
                 break;
             }

@@ -2,7 +2,7 @@
 # Optional media backends require their own external system libraries.
 [[package]]
 name = "e_midi"
-semver_check_features = [["default"], [], ["web"]]
+semver_check_features = [["default"], [], ["web"], ["audio-ipc"], ["network"], ["web-network"]]
 
 [[package]]
 name = "e_midi_shared"

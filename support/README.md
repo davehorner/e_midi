@@ -26,3 +26,9 @@ e_midi = { version = "0.1.14", default-features = false, features = ["web"] }
 `release-plz.toml` compares native, portable, and Web feature sets separately.
 The shared crate is compared with its default features. Optional media backends
 are not enabled by the crate publication or these API comparisons.
+
+## 0.2.0 network release
+
+Both e_midi and e_midi_shared migrate to 0.2.0 because the iceoryx2 0.10.1 event bus is incompatible with 0.7. Upgrade both IPC peers. Network playback is opt-in through `network`, `zeroconf-discovery`, or `web-network`; see [NETWORK_PLAYBACK.md](NETWORK_PLAYBACK.md).
+
+The workspace vendors zeroconf 0.18.0 (Android NSD) and CPAL 0.16.0 (Android output clock fix). Cargo does not propagate dependency patches from a published library: Android applications must copy these vendor directories and apply the root `[patch.crates-io]` entries. Package the zeroconf Java bridge and initialize it as documented in `vendor/zeroconf/VENDOR.md`. Desktop/browser consumers can use the published crate without these Android patches.

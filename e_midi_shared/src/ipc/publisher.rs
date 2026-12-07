@@ -21,7 +21,7 @@ pub struct EventPublisher {
 impl EventPublisher {
     /// Create a new event publisher for the specified app
     pub fn new(app_id: AppId) -> IpcResult<Self> {
-        let service_name = "e_midi_events".to_string();
+        let service_name = super::EMIDI_EVENTS_SERVICE.to_string();
         println!(
             "[IPC PUBLISHER DEBUG] Using service name: {} (app_id: {:?})",
             service_name, app_id

@@ -23,7 +23,7 @@ pub struct EventSubscriber {
 impl EventSubscriber {
     /// Create a new event subscriber for events from the specified app
     pub fn new(source_app: AppId, subscriber_app: AppId) -> IpcResult<Self> {
-        let service_name = "e_midi_events".to_string();
+        let service_name = super::EMIDI_EVENTS_SERVICE.to_string();
         println!("[IPC SUBSCRIBER DEBUG] Using service name: {} (source_app: {:?}, subscriber_app: {:?})", service_name, source_app, subscriber_app);
 
         // Create node (suppress debug output)
@@ -88,7 +88,12 @@ impl EventSubscriber {
             // Deserialize the received data
             let json_data = sample.payload();
 
-            // Try to deserialize as single event first
+            let end = json_data
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(json_data.len());
+            let json_data = &json_data[..end];
+            // Publishers zero-pad; JSON whitespace padding is also accepted.
             if let Ok(event) = serde_json::from_slice::<Event>(json_data) {
                 events.push(event);
             } else if let Ok(batch) = serde_json::from_slice::<Vec<Event>>(json_data) {

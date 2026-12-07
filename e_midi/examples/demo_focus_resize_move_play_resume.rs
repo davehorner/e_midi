@@ -117,10 +117,7 @@ fn is_hwnd_foreground(hwnd: u64) -> bool {
     let hwnd = hwnd as isize as HWND;
     unsafe {
         let fg = GetForegroundWindow();
-        if fg != hwnd {
-            return false;
-        }
-        true
+        fg == hwnd
     }
 }
 #[cfg(target_os = "windows")]
@@ -169,8 +166,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let next_song = Arc::new(Mutex::new(0usize));
     // Initialize the MIDI player as before
     let midi_player = Arc::new(Mutex::new(midi_player));
-    let tick_tracker_map: Arc<Mutex<HashMap<u64, Arc<Mutex<Option<u32>>>>>> =
-        Arc::new(Mutex::new(HashMap::<u64, Arc<Mutex<Option<u32>>>>::new()));
 
     // --- Remove all SegQueue/MidiCommand/thread code ---
 
@@ -224,7 +219,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let hwnd = focus_event.hwnd;
             let focused = focus_event.event_type == 0;
             let mut song_map = song_map_for_focus.lock().unwrap();
-            let mut song_index = 0;
+            let song_index;
             if song_map.get(&hwnd).is_none() {
                 println!("❗ No song assigned for HWND {} [class='{}', title='{}']", hwnd, class, title);
                 let mut idx = next_song_for_focus.lock().unwrap();

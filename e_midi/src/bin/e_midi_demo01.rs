@@ -111,10 +111,7 @@ fn is_hwnd_foreground(hwnd: u64) -> bool {
     let hwnd = hwnd as isize as HWND;
     unsafe {
         let fg = GetForegroundWindow();
-        if fg != hwnd {
-            return false;
-        }
-        true
+        fg == hwnd
     }
 }
 #[cfg(target_os = "windows")]
