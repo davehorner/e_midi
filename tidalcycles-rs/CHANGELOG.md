@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://github.com/davehorner/e_midi/compare/tidalcycles-rs-v0.1.6...tidalcycles-rs-v0.1.7) - 2026-12-07
+
+### Other
+
+- upgrade audio stack and audit workspace dependencies
+
 ## [0.1.6](https://github.com/davehorner/e_midi/compare/tidalcycles-rs-v0.1.5...tidalcycles-rs-v0.1.6) - 2025-10-26
 
 ### Added
