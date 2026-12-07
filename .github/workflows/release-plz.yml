@@ -33,7 +33,7 @@ jobs:
       - name: Check PCM and IPC Clippy
         run: cargo clippy --locked -p e_midi --lib --no-default-features --features audio-ipc -- -D warnings
       - name: Check Android AAudio library
-        run: cargo check --locked -p e_midi --lib --no-default-features --features zeroconf-discovery --target aarch64-linux-android
+        run: cargo check --locked -p e_midi --lib --no-default-features --features network --target aarch64-linux-android
       - name: Check browser network Clippy
         run: cargo clippy --locked -p e_midi --lib --no-default-features --features web-network --target wasm32-unknown-unknown -- -D warnings
       - name: Test browser transport and bounded voices

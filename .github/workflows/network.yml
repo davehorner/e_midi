@@ -1,9 +1,9 @@
-name: Network playback and Android discovery
+name: Network playback
 on:
   push:
-    paths: ["vendor/zeroconf/**", "e_midi/**", "e_midi_shared/**", "Cargo.*", "vendor/cpal/**", ".github/workflows/network.yml"]
+    paths: ["e_midi/**", "e_midi_shared/**", "Cargo.*", ".github/workflows/network.yml"]
   pull_request:
-    paths: ["vendor/zeroconf/**", "e_midi/**", "e_midi_shared/**", "Cargo.*", "vendor/cpal/**", ".github/workflows/network.yml"]
+    paths: ["e_midi/**", "e_midi_shared/**", "Cargo.*", ".github/workflows/network.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,31 +16,22 @@ jobs:
         with:
           targets: aarch64-linux-android
           components: clippy, rustfmt
-      - run: cargo fmt --manifest-path vendor/zeroconf/Cargo.toml --check
-      - run: cargo clippy --manifest-path vendor/zeroconf/Cargo.toml --target aarch64-linux-android -- -D warnings
-      - run: cargo check --manifest-path vendor/zeroconf/Cargo.toml --target aarch64-linux-android --features serde
-      - run: cargo check --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features zeroconf-discovery --target aarch64-linux-android
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - run: sdkmanager "platforms;android-35"
-      - name: Compile Android NSD bridge
-        run: javac -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d /tmp/zeroconf-java vendor/zeroconf/android/src/org/zeroconf/android/NsdBridge.java
+      - name: Check Android audio and explicit-endpoint networking
+        run: cargo check --locked -p e_midi --lib --no-default-features --features network --target aarch64-linux-android
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo check --manifest-path vendor/zeroconf/Cargo.toml
       - name: Test delayed browser handshakes on Windows
-        run: cargo test --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features network browser_gateway::tests -- --test-threads=1
+        run: cargo test --locked --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features network browser_gateway::tests -- --test-threads=1
   network:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libavahi-client-dev libclang-dev pkg-config
-      - run: cargo test --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features audio-ipc,zeroconf-discovery -- --test-threads=1
+      - run: cargo test --locked --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features audio-ipc,zeroconf-discovery -- --test-threads=1
   browser-music:
     runs-on: ubuntu-latest
     steps:
@@ -52,5 +43,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: cargo clippy --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features web-network --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked --manifest-path Cargo.toml -p e_midi --lib --no-default-features --features web-network --target wasm32-unknown-unknown -- -D warnings
       - run: node --test e_midi/tests/browser-audio.test.mjs

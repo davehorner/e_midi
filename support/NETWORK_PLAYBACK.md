@@ -1,10 +1,8 @@
 # LAN music and alternating bars
 
-Desktop and Android use the e_midi library for synthesis and synchronization.
-On the same LAN, open Show controls on both viewers. Choose Host LAN on the
-desktop and Join LAN on the phone. Discovery uses the vendored zeroconf 0.18.0
-crate on both platforms; Android's NsdManager backend is inside that crate.
-No manual address, USB tunnel, or firewall change was needed in the live test.
+The e_midi library provides synthesis and synchronization for native and browser clients. This repository uses upstream crates.io dependencies. Desktop automatic discovery uses zeroconf 0.18.0; Android builds use `network` with an explicit host endpoint unless the consuming app applies the patches described below.
+
+The viewer supplies Host LAN / Join LAN controls. Its desktop/phone live tests used application-level Android dependency patches; those results do not establish upstream Android discovery or timing support.
 
 Wait for one ready guest, choose a song on the host, then use:
 
@@ -146,12 +144,24 @@ This is instrumental MIDI playback; the files contain no sung vocal recording.
   subsequent phone samples were about +0.9 to +2.1 ms. These are software clock
   estimates, not microphone measurements.
 - The initial live test exposed CPAL 0.16's mixed Android timestamp origins;
-  the sibling vendored CPAL patch fixes that before scheduling output samples.
+  the viewer’s application-level CPAL patch fixes that before scheduling output samples.
 
 Library tests cover tempo/meter changes, alternating PCM with sustained notes,
 scheduled starts/cancellation, actual Zenoh TCP peers and cross-process iceoryx2.
-Android clock regression tests also run directly on the phone. Vendored discovery
-checks and the app's Java bridge compilation are included in CI.
+The viewer runs Android clock regression tests on the phone and owns patched discovery/Java bridge CI. e_midi CI checks upstream Android audio and explicit-endpoint networking, desktop discovery/IPC, and browser transport.
 
-The current source is a vendored e_midi 0.2.0 development snapshot; it has not
-been published to crates.io or submitted as an upstream zeroconf/CPAL change.
+The e_midi 0.2.0 source is release preparation. The viewer’s zeroconf/CPAL patches have not been accepted upstream.
+
+## Android dependency patches
+
+e_midi itself has no vendored dependencies. Upstream CPAL 0.16.0 supports Android audio, and `network` supports explicit endpoints without zeroconf. Upstream zeroconf 0.18.0 lacks an Android backend: do not enable `zeroconf-discovery` on Android unless the application supplies the patch. The CPAL Android output-clock fix is required for the synchronized timing validated in our live tests.
+
+The patches are maintained in [Visible Dave’s vendor directory](https://github.com/davehorner/1-visible-dave/tree/main/vendor). Copy `zeroconf` and `cpal` into your application’s vendor directory, then configure the final application workspace:
+
+```toml
+[patch.crates-io]
+zeroconf = { path = "vendor/zeroconf" }
+cpal = { path = "vendor/cpal" }
+```
+
+Cargo patches do not propagate from a published library. Follow the viewer’s [zeroconf integration instructions](https://github.com/davehorner/1-visible-dave/blob/main/vendor/zeroconf/VENDOR.md) to package/initialize the Java NSD bridge and retain its JNI methods. The [CPAL patch notes](https://github.com/davehorner/1-visible-dave/blob/main/vendor/cpal/VENDOR.md) explain the timestamp correction. Desktop and browser consumers need neither Android patch.

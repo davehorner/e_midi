@@ -4,7 +4,7 @@
 
 Version 0.2.0 adds optional `network`, `zeroconf-discovery`, and `web-network` features for native and browser participants, late-join catch-up, alternating bars, score parts and group/unison arrangements. See [network setup and limitations](https://github.com/davehorner/e_midi/blob/master/support/NETWORK_PLAYBACK.md).
 
-IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade. Android discovery/output timing currently require the workspace vendor patches, which published libraries cannot propagate to consumers.
+IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade. Android discovery/output timing currently require application-level dependency patches maintained in the Visible Dave viewer, which published libraries cannot propagate to consumers.
 
 ## Lightweight browser library
 
@@ -479,9 +479,9 @@ For details and a full index of available sounds, see [README.MIDI.md](midi/READ
 ## Desktop and Android PCM playback
 
 ```toml
-# Desktop with e_midi_shared 0.1.6 / iceoryx2 0.7 JSON IPC:
+# Desktop with e_midi_shared 0.2.0 / iceoryx2 0.10.1 JSON IPC:
 e_midi = { version = "0.2.0", default-features = false, features = ["audio-ipc"] }
-# Android 8+ with AAudio (iceoryx2 0.7 has no Android platform backend):
+# Android 8+ with AAudio (omit desktop shared-memory IPC):
 # e_midi = { version = "0.2.0", default-features = false, features = ["audio"] }
 ```
 
@@ -493,13 +493,13 @@ The device opens only on Play. Pause suspends the stream and preserves position.
 or media-service callbacks. Background playback policy belongs to the host app.
 The original default `native` MIDI-device/CLI API remains available.
 
-With `audio-ipc`, call `enable_ipc()` for the existing `e_midi_events` JSON service.
+With `audio-ipc`, call `enable_ipc()` for the versioned `e_midi_events_v010` JSON service.
 Play, pause/resume, stop, next/previous and song-list requests reuse the existing
 `e_midi_shared::ipc::Event` types and `[u8; 4096]` payload. Incoming zero padding
 is accepted; replies use whitespace padding for whole-buffer JSON subscribers.
 State/progress and JSON note events use the same bus. This is the JSON event
 protocol. The older typed `MidiNoteEvent` stream has an incompatible payload type
-but the same service name; do not mix these protocols on one service.
+and must use a separate service; do not mix these protocols.
 `enable_ipc_named()` provides isolated sessions.
 
 `cargo test -p e_midi --lib --no-default-features --features audio-ipc` includes a
