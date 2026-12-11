@@ -1,7 +1,9 @@
-import {test} from 'node:test';
+import {test,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 let moduleId=0;
+const liveSockets=new Set();
+afterEach(()=>{for(const socket of liveSockets)socket.close();liveSockets.clear();});
 async function fixture(options={}){
     const writes=[],messages=[],errors=[];let listener,disconnected=0,requests=0;
     const tx={addEventListener(_,fn){listener=fn;},removeEventListener(){listener=null;},async startNotifications(){}};
@@ -38,11 +40,12 @@ async function fixture(options={}){
     let source=(await readFile(new URL('../src/ble_transport.js',import.meta.url),'utf8')).replace("import {networkNow} from './browser_audio.js';","const networkNow=()=>globalThis.__bleNow;");
     if(options.hangDiscovery)source=source.replace('timeout=10000','timeout=20');
     const module=await import('data:text/javascript;base64,'+Buffer.from(source+'\n//'+moduleId++).toString('base64'));
-    const socket=module.bleSessionSocket();socket.onmessage=e=>messages.push(JSON.parse(e.data));
+    const socket=module.bleSessionSocket();liveSockets.add(socket);socket.onmessage=e=>messages.push(JSON.parse(e.data));
     socket.onerror=e=>errors.push(e.message);
-    for(let i=0;i<30&&socket.readyState===0;i++){
+    const deadline=Date.now()+1500;
+    while(Date.now()<deadline&&socket.readyState===0){
         if(module.bleBridgeSelectionPending()){const devices=JSON.parse(module.bleBridgeDevicesJson());assert.deepEqual(devices,[{id:'desktop-test',name:'Android host'}]);module.selectBleBridge(options.cancelSelection?'':devices[0].id);}
-        await new Promise(r=>setTimeout(r,0));
+        await new Promise(r=>setTimeout(r,5));
     }
     assert.equal(socket.readyState,options.discoveryError||options.hangDiscovery||options.cancelSelection?3:1);assert.equal(requests,options.desktop?0:1);
     return {socket,writes,messages,errors,emit,device,module,bridgeSocket,heldLocks:()=>heldLocks,disconnected:()=>disconnected};
@@ -86,7 +89,7 @@ test('leave and rejoin reuse the live GATT session without rediscovery',async()=
     assert.equal(f.disconnected(),0);assert.equal(f.writes.at(-1)[0],8);
     f.device.gatt.connect=()=>{throw new Error('Windows session must remain live');};
     const socket=f.module.bleSessionSocket();
-    for(let i=0;i<30&&socket.readyState===0;i++)await new Promise(r=>setTimeout(r,0));
+    for(let i=0;i<30&&socket.readyState===0;i++)await new Promise(r=>setTimeout(r,5));
     assert.equal(socket.readyState,1);assert.notEqual(socket.channel,f.socket.channel);
     assert.equal(f.writes.at(-1)[0],7);socket.close();await settle();
     assert.equal(f.disconnected(),0);
@@ -99,7 +102,7 @@ test('a hung discovery releases its cross-tab lock after the timeout',async()=>{
 test('physical disconnect closes a session that reused cached characteristics',async()=>{
     const f=await fixture();f.socket.close();await settle();
     const socket=f.module.bleSessionSocket();
-    for(let i=0;i<30&&socket.readyState===0;i++)await new Promise(r=>setTimeout(r,0));
+    for(let i=0;i<30&&socket.readyState===0;i++)await new Promise(r=>setTimeout(r,5));
     assert.equal(socket.readyState,1);
     f.device.gatt.connected=false;f.device.dispatchEvent(new Event('gattserverdisconnected'));
     assert.equal(socket.readyState,3);assert.ok(f.disconnected()>0);
