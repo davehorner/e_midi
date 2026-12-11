@@ -1,0 +1,251 @@
+{
+  "examples": [
+    {
+      "id": "fuego-salsa",
+      "title": "Fuego en la esquina",
+      "category": "Salsa",
+      "path": "music/fuego-salsa.pd",
+      "description": "184 BPM original salsa: piano montuno, brass, tumbao bass, congas, timbales, cowbell and 2-3 clave. Live mix + stereo RMS/peak. Ctrl+E: Run.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "bng",
+          "selector": "bang",
+          "values": []
+        }
+      ],
+      "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+    },
+    {
+      "id": "brisa-bachata",
+      "title": "Brisa de medianoche",
+      "category": "Bachata",
+      "path": "music/brisa-bachata.pd",
+      "description": "Original bachata at 128 BPM: plucked requinto and segunda guitars, syncopated bass, bongos and guira. Intro / verse / chorus / mambo. Live stereo RMS + peak meters; Ctrl+E for Run controls.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "bng",
+          "selector": "bang",
+          "values": []
+        }
+      ],
+      "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+    },
+    {
+      "id": "entertainer-stage-rock",
+      "title": "The Entertainer II",
+      "category": "Stage II \u00b7 VU + peak",
+      "path": "music/entertainer-stage-rock.pd",
+      "description": "144 BPM Stage II: wider guitars and extra amp drive. Live stereo RMS bars + decaying peak markers in dBFS after the master. Ctrl+E switches to Run for controls.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "bng",
+          "selector": "bang",
+          "values": []
+        }
+      ],
+      "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+    },
+    {
+      "id": "maple-stage-rock",
+      "title": "Maple Leaf Rag II",
+      "category": "Stage II \u00b7 VU + peak",
+      "path": "music/maple-stage-rock.pd",
+      "description": "156 BPM Stage II: wider guitars and extra amp drive. Live stereo RMS bars + decaying peak markers in dBFS after the master. Ctrl+E switches to Run for controls.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "bng",
+          "selector": "bang",
+          "values": []
+        }
+      ],
+      "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+    },
+    {
+      "id": "winners-stage-rock",
+      "title": "The Easy Winners II",
+      "category": "Stage II \u00b7 VU + peak",
+      "path": "music/winners-stage-rock.pd",
+      "description": "140 BPM Stage II: wider guitars and extra amp drive. Live stereo RMS bars + decaying peak markers in dBFS after the master. Ctrl+E switches to Run for controls.",
+      "startup": [
+        {
+          "kind": "obj",
+          "text": "bng",
+          "selector": "bang",
+          "values": []
+        }
+      ],
+      "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+    }
+  ],
+  "files": [
+    {
+      "path": "/pd/music/arrangements.json",
+      "offset": 0,
+      "length": 1185
+    },
+    {
+      "path": "/pd/music/bachata-percussion.pd",
+      "offset": 1185,
+      "length": 3529
+    },
+    {
+      "path": "/pd/music/bachata-requinto.pd",
+      "offset": 4714,
+      "length": 1585
+    },
+    {
+      "path": "/pd/music/bachata-segunda.pd",
+      "offset": 6299,
+      "length": 1585
+    },
+    {
+      "path": "/pd/music/bachata.json",
+      "offset": 7884,
+      "length": 543
+    },
+    {
+      "path": "/pd/music/brisa-bachata-score.txt",
+      "offset": 8427,
+      "length": 42133
+    },
+    {
+      "path": "/pd/music/brisa-bachata.pd",
+      "offset": 50560,
+      "length": 8126
+    },
+    {
+      "path": "/pd/music/clocked-tone.pd",
+      "offset": 58686,
+      "length": 363
+    },
+    {
+      "path": "/pd/music/entertainer-stage-rock.pd",
+      "offset": 59049,
+      "length": 8080
+    },
+    {
+      "path": "/pd/music/entertainer-stage-score.txt",
+      "offset": 67129,
+      "length": 100944
+    },
+    {
+      "path": "/pd/music/fuego-salsa-score.txt",
+      "offset": 168073,
+      "length": 48867
+    },
+    {
+      "path": "/pd/music/fuego-salsa.pd",
+      "offset": 216940,
+      "length": 8110
+    },
+    {
+      "path": "/pd/music/maple-stage-rock.pd",
+      "offset": 225050,
+      "length": 8073
+    },
+    {
+      "path": "/pd/music/maple-stage-score.txt",
+      "offset": 233123,
+      "length": 97469
+    },
+    {
+      "path": "/pd/music/README.md",
+      "offset": 330592,
+      "length": 5393
+    },
+    {
+      "path": "/pd/music/rock-bass.pd",
+      "offset": 335985,
+      "length": 1107
+    },
+    {
+      "path": "/pd/music/rock-drums.pd",
+      "offset": 337092,
+      "length": 2853
+    },
+    {
+      "path": "/pd/music/rock-lead.pd",
+      "offset": 339945,
+      "length": 1317
+    },
+    {
+      "path": "/pd/music/rock-rhythm.pd",
+      "offset": 341262,
+      "length": 1313
+    },
+    {
+      "path": "/pd/music/salsa-bass.pd",
+      "offset": 342575,
+      "length": 1110
+    },
+    {
+      "path": "/pd/music/salsa-brass.pd",
+      "offset": 343685,
+      "length": 950
+    },
+    {
+      "path": "/pd/music/salsa-percussion.pd",
+      "offset": 344635,
+      "length": 3209
+    },
+    {
+      "path": "/pd/music/salsa-piano.pd",
+      "offset": 347844,
+      "length": 1236
+    },
+    {
+      "path": "/pd/music/salsa.json",
+      "offset": 349080,
+      "length": 595
+    },
+    {
+      "path": "/pd/music/sources/0-song-entertainer.mid",
+      "offset": 349675,
+      "length": 22084
+    },
+    {
+      "path": "/pd/music/sources/1-song-maple.mid",
+      "offset": 371759,
+      "length": 21518
+    },
+    {
+      "path": "/pd/music/sources/2-song-winners.mid",
+      "offset": 393277,
+      "length": 21159
+    },
+    {
+      "path": "/pd/music/sources/SOURCE_LICENSE.txt",
+      "offset": 414436,
+      "length": 1090
+    },
+    {
+      "path": "/pd/music/sync-test/clocked-tone.pd",
+      "offset": 415526,
+      "length": 188
+    },
+    {
+      "path": "/pd/music/sync-test/gain.wav",
+      "offset": 415714,
+      "length": 172
+    },
+    {
+      "path": "/pd/music/sync-test/voice.pd",
+      "offset": 415886,
+      "length": 587
+    },
+    {
+      "path": "/pd/music/winners-stage-rock.pd",
+      "offset": 416473,
+      "length": 8077
+    },
+    {
+      "path": "/pd/music/winners-stage-score.txt",
+      "offset": 424550,
+      "length": 98675
+    }
+  ]
+}

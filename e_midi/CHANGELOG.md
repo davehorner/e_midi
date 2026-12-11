@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- Optional Pure Data playback through the versioned `pd-runtime` dependency.
+- Five embedded Pd arrangements and their companion files under `puredata/`:
+  Salsa, Bachata, The Entertainer II, Maple Leaf Rag II, and The Easy Winners II.
+- `AssignedSong` playback for MIDI and Pd with automatic renderer selection,
+  companion files, stereo meters, volume, mute, and shared transport.
+- Direct embedded song delivery to the AudioWorklet and a shared browser engine.
+- Deterministic standalone Pd late joining with silent DSP catch-up.
+
+- Native `pd-cli` playback, file assignment with relative companions, timed
+  playback, stereo JSON meters, volume, and mute without a MIDI output port.
+
+### Changed
+
+- Shared Pd assignments identify matching embedded content on every participant;
+  sessions exchange identities and hashes rather than uploading song files.
+- Hosting preserves the active transport; pairing and connection state remain
+  available while the application is running.
+
+### Compatibility
+
+- Without `pd`, the original MIDI catalog and renderer remain available.
+- Enabling `pd` adds five arrangements to the embedded catalog. Native Pd
+  builds require a C compiler and Rust 1.100 through `pd-runtime`.
+
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),

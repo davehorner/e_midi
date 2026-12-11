@@ -1,0 +1,239 @@
+{
+  "songs": [
+    {
+      "id": "fuego-salsa",
+      "title": "Fuego en la esquina",
+      "patch": "fuego-salsa.pd",
+      "timeline": "fuego-salsa-timeline.mid",
+      "parts": [
+        "Brass",
+        "Piano",
+        "Bass",
+        "Congas",
+        "Timbales",
+        "Cowbell",
+        "Clave"
+      ],
+      "durationSeconds": 65.011
+    },
+    {
+      "id": "brisa-bachata",
+      "title": "Brisa de medianoche",
+      "patch": "brisa-bachata.pd",
+      "timeline": "brisa-bachata-timeline.mid",
+      "parts": [
+        "Requinto",
+        "Segunda",
+        "Bass",
+        "Low bongo",
+        "High bongo",
+        "Guira",
+        "Slap"
+      ],
+      "durationSeconds": 62.491
+    },
+    {
+      "id": "entertainer-stage-rock",
+      "title": "The Entertainer II",
+      "patch": "entertainer-stage-rock.pd",
+      "timeline": "entertainer-stage-rock-timeline.mid",
+      "parts": [
+        "Lead",
+        "Rhythm",
+        "Bass",
+        "Kick",
+        "Snare",
+        "Hi-hat",
+        "Crash"
+      ],
+      "durationSeconds": 127.658
+    },
+    {
+      "id": "maple-stage-rock",
+      "title": "Maple Leaf Rag II",
+      "patch": "maple-stage-rock.pd",
+      "timeline": "maple-stage-rock-timeline.mid",
+      "parts": [
+        "Lead",
+        "Rhythm",
+        "Bass",
+        "Kick",
+        "Snare",
+        "Hi-hat",
+        "Crash"
+      ],
+      "durationSeconds": 111.969
+    },
+    {
+      "id": "winners-stage-rock",
+      "title": "The Easy Winners II",
+      "patch": "winners-stage-rock.pd",
+      "timeline": "winners-stage-rock-timeline.mid",
+      "parts": [
+        "Lead",
+        "Rhythm",
+        "Bass",
+        "Kick",
+        "Snare",
+        "Hi-hat",
+        "Crash"
+      ],
+      "durationSeconds": 131.271
+    }
+  ],
+  "files": [
+    {
+      "name": "arrangements.json",
+      "sha256": "15f362b8ad1eaa6323e718b44113a50d33e11eeeadf3a095cd9c2741726b2f61"
+    },
+    {
+      "name": "bachata-percussion.pd",
+      "sha256": "0e6431443d795a57408633761deece9aaa6b81524f0bbed43bf668d4c3200883"
+    },
+    {
+      "name": "bachata-requinto.pd",
+      "sha256": "efd09de2eef33337c8b4ba2c0af517fe504ce3335cbb80a8fdb439512c9feedf"
+    },
+    {
+      "name": "bachata-segunda.pd",
+      "sha256": "258070c9778b8a8677d42dcb6848e74279194c288c39b976f091456154474e0c"
+    },
+    {
+      "name": "bachata.json",
+      "sha256": "65b681d9ba5d84edc0c660aaea04988a088025e604341ce157a1f4e81f9b70c2"
+    },
+    {
+      "name": "brisa-bachata-score.txt",
+      "sha256": "8eccb0e561de119fb56d56646275ecf0dbc646d5712d65203f0a7cca9d61b4aa"
+    },
+    {
+      "name": "brisa-bachata-timeline.mid",
+      "sha256": "9ed58d3bb43c50037679edacb5a0dea63e73cdf167afa9cd6b5b656f0b8467b7"
+    },
+    {
+      "name": "brisa-bachata.pd",
+      "sha256": "ad757eccd9d9b3ff6e3bb29e7f0ef1bfc247ba263611cc4cf98675371164cf7c"
+    },
+    {
+      "name": "clocked-tone.pd",
+      "sha256": "5c70d816e2558fba35d704fc3f776442cec7107a26054d82bcd9f4952a9e147a"
+    },
+    {
+      "name": "entertainer-stage-rock-timeline.mid",
+      "sha256": "425af5fc4616e2cacf7e9257c9a5fffbd9881bab24116bb875e7aaeb2b168a87"
+    },
+    {
+      "name": "entertainer-stage-rock.pd",
+      "sha256": "0c97bbba93e8b04825ae8d61b1a07a932a385906024120da5d14b670c6c90970"
+    },
+    {
+      "name": "entertainer-stage-score.txt",
+      "sha256": "c3cf14c161684728d84389f27cb3af5287d4e6b068698934031bca06f5db619b"
+    },
+    {
+      "name": "fuego-salsa-score.txt",
+      "sha256": "dca3287b80dfe1bf2a99278a7ff0cba70f5ef677ef858b0ab2a8c721b899358d"
+    },
+    {
+      "name": "fuego-salsa-timeline.mid",
+      "sha256": "3174bd53b1c0270abd1c948805d965cc76e40159008086be87dc1bf0cc073470"
+    },
+    {
+      "name": "fuego-salsa.pd",
+      "sha256": "7b27d32e4a0438bcb2a2231154bb112e76be00a423708127ad8b36e6e5a4485a"
+    },
+    {
+      "name": "maple-stage-rock-timeline.mid",
+      "sha256": "e865687d129eb6ef742ace5672ac37e47768397e1db09800bf440498811ae5f1"
+    },
+    {
+      "name": "maple-stage-rock.pd",
+      "sha256": "839c6b13746709b03477f02418a53a2dacef5cee2d0fa85c97e1dd557330d895"
+    },
+    {
+      "name": "maple-stage-score.txt",
+      "sha256": "adbd27a26cace79e31a4a0d6b178a796d724a16c8f4cdd73f2c892f23e948a02"
+    },
+    {
+      "name": "README.md",
+      "sha256": "291bea2d261e24fdc147911ff737c2101e3666d15eb18d22f2b6363df97c57e7"
+    },
+    {
+      "name": "rock-bass.pd",
+      "sha256": "889e289184fb84dba47acf795cad3b3bb4fcdcd84625d6496c19f43e6ed3a06d"
+    },
+    {
+      "name": "rock-drums.pd",
+      "sha256": "55572c8d3ea6a2fba3236e8626d0ef846cbd8d450e6edbe33cf3927975376d62"
+    },
+    {
+      "name": "rock-lead.pd",
+      "sha256": "d4eeadb985618154ce13481a8bf5834b8bc18eb3ba10d5838ad413f2a7535ec5"
+    },
+    {
+      "name": "rock-rhythm.pd",
+      "sha256": "47b3b2c8b91d9e609d5116308eb7b65ae6b55e2ac4c33728ea96d027a82d235a"
+    },
+    {
+      "name": "salsa-bass.pd",
+      "sha256": "a78ecbf36b654a8fcc041e1c7204ef41547ba1ba3cee04e3263f195511e4a0a0"
+    },
+    {
+      "name": "salsa-brass.pd",
+      "sha256": "d5167941c84c827bc7f5a7071d9d3044aa886f639cce04339f34e7eac4d7ae2b"
+    },
+    {
+      "name": "salsa-percussion.pd",
+      "sha256": "3adbad922e600c69f63a33792c4021c7a2ddfbfcc55ffe2665a3a571c00d12cd"
+    },
+    {
+      "name": "salsa-piano.pd",
+      "sha256": "11c829e1c15363cf17992752fcd6ec8104fef0d9b31d7af2cb05fc4fc96e2509"
+    },
+    {
+      "name": "salsa.json",
+      "sha256": "264fd82f6bbe6fb572534d020996d8f53847ab6d134758ca00fe367b10ad7e69"
+    },
+    {
+      "name": "sources/0-song-entertainer.mid",
+      "sha256": "33e4e81ee64ffb2edf90d1c6a1ddee7276507296bfb915c2bb775231a467f066"
+    },
+    {
+      "name": "sources/1-song-maple.mid",
+      "sha256": "3dd712a85fabd267f5a2cee5cb23af4683408c2f29b8814721844498f1ee4f66"
+    },
+    {
+      "name": "sources/2-song-winners.mid",
+      "sha256": "b4fcdafa0a6929a62e53f4fda0acf6f23f1b1955886d6f68b49c158a7b231c57"
+    },
+    {
+      "name": "sources/SOURCE_LICENSE.txt",
+      "sha256": "cd76f2445c18a282d46cdba7d097ed41e55e631c040176c652b93d244a35e214"
+    },
+    {
+      "name": "sync-test/clocked-tone.pd",
+      "sha256": "970b94d1dd8ba0ccc4204b33e828b573c87eb34c993405e2b8230ffcbd29eabb"
+    },
+    {
+      "name": "sync-test/gain.wav",
+      "sha256": "6de6716c71c08a0ad82dfaf0ffb3e15552db73aa876844a055b39f6804f7153a"
+    },
+    {
+      "name": "sync-test/voice.pd",
+      "sha256": "c636b8215115c0261825415e5d0219746935d062e0cce8b33c16d013a330e5ac"
+    },
+    {
+      "name": "winners-stage-rock-timeline.mid",
+      "sha256": "09510dfaff6a296319a58d7e1a8e693af550076b2ca15f6da6eec9a4fc0cf375"
+    },
+    {
+      "name": "winners-stage-rock.pd",
+      "sha256": "cef87e1308a3cd3e1087dfb988f5ffbd0093342809e52ad4cc52a2e39f8728a1"
+    },
+    {
+      "name": "winners-stage-score.txt",
+      "sha256": "96594c414588e9bb0e8f4d9b9356d9f70af7751a4b09d1e8f7aeec6726849868"
+    }
+  ],
+  "assetHash": "1df2ad19e0a9ca5a648840bdd4e5291a7450e58db2daa2159717c582977b9bc1"
+}

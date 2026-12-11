@@ -1,5 +1,7 @@
 //! Bounded PCM synthesis for desktop and Android, without a MIDI output device.
-use crate::portable::{embedded_songs, parse_midi, PlaybackNote, Timeline};
+#[cfg(any(test, feature = "network"))]
+use crate::portable::parse_midi;
+use crate::portable::{embedded_songs, PlaybackNote, Timeline};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -34,7 +36,19 @@ struct Scheduled {
     sequence: u64,
 }
 pub(crate) struct Engine {
+    cue: Option<crate::cue::Cue>,
+    meter: crate::metering::Meter,
+    stereo: [f32; 2],
+    #[cfg(feature = "pd")]
+    backend: pd_runtime::Backend,
+    #[cfg(feature = "pd")]
+    pd: Option<pd_runtime::native::Engine>,
+    #[cfg(feature = "pd")]
+    pd_elapsed: u64,
+    #[cfg(feature = "pd")]
+    pd_last: [f32; 2],
     timeline: Option<Timeline>,
+    assigned: Option<crate::portable::AssignedSong>,
     voices: Vec<Voice>,
     cursor: usize,
     position: f64,
@@ -51,6 +65,8 @@ pub(crate) struct Engine {
     #[cfg(feature = "network")]
     net_sequence: u64,
     #[cfg(feature = "network")]
+    drift_slew: crate::session::DriftSlew,
+    #[cfg(feature = "network")]
     net_ack: Option<(u64, f64)>,
     #[cfg(feature = "network")]
     net_last_frame: Option<Instant>,
@@ -66,7 +82,19 @@ pub(crate) struct Engine {
 impl Default for Engine {
     fn default() -> Self {
         Self {
+            cue: None,
+            #[cfg(feature = "pd")]
+            backend: pd_runtime::Backend::Synth,
+            #[cfg(feature = "pd")]
+            pd: None,
+            #[cfg(feature = "pd")]
+            pd_elapsed: 0,
+            #[cfg(feature = "pd")]
+            pd_last: [0.; 2],
+            meter: Default::default(),
+            stereo: [0.; 2],
             timeline: None,
+            assigned: None,
             voices: Vec::with_capacity(VOICES),
             cursor: 0,
             position: 0.,
@@ -82,6 +110,8 @@ impl Default for Engine {
             scheduled: None,
             #[cfg(feature = "network")]
             net_sequence: 0,
+            #[cfg(feature = "network")]
+            drift_slew: Default::default(),
             #[cfg(feature = "network")]
             net_ack: None,
             #[cfg(feature = "network")]
@@ -99,31 +129,92 @@ impl Default for Engine {
 }
 impl Engine {
     fn set_playing(&mut self, playing: bool) {
+        #[cfg(feature = "network")]
+        if self.playing != playing {
+            self.net_last_frame = None;
+        }
         #[cfg(feature = "audio-ipc")]
         if self.playing != playing {
             for voice in self.voices.iter().filter(|v| !v.released) {
                 emit(&self.events, &voice.note, playing);
             }
         }
+        #[cfg(feature = "network")]
+        if !playing {
+            self.drift_slew.reset();
+        }
         self.playing = playing;
+        if !playing {
+            self.meter.reset();
+        }
     }
     fn load(&mut self, index: usize) -> anyhow::Result<()> {
+        #[cfg(feature = "pd")]
+        if let Some(song) = crate::pd::assigned_file(index) {
+            self.assign(song)?;
+            self.selected = index;
+            self.set_playing(false);
+            return Ok(());
+        }
         #[cfg(feature = "network")]
         {
             self.net_turn = None;
             self.performance = None;
         }
-        let timeline = parse_midi(embedded_songs()[index].bytes)?;
+        let timeline = crate::portable::playback_timeline(index)?;
+        #[cfg(feature = "pd")]
+        {
+            self.pd = crate::pd::engine(index, self.rate as u32).map_err(anyhow::Error::msg)?;
+            self.backend = if self.pd.is_some() {
+                pd_runtime::Backend::Pd
+            } else {
+                pd_runtime::Backend::Synth
+            };
+            self.pd_elapsed = 0;
+            self.pd_last = [0.; 2];
+            if let Some(pd) = &mut self.pd {
+                pd.transpose(self.transpose);
+            }
+        }
         self.timeline = Some(timeline);
+        self.assigned = None;
         self.selected = index;
         self.reset();
         self.playing = false;
         self.error = None;
         Ok(())
     }
+    fn assign(&mut self, song: crate::portable::AssignedSong) -> anyhow::Result<()> {
+        let timeline = song.timeline()?;
+        #[cfg(not(feature = "pd"))]
+        anyhow::ensure!(
+            song.format()? == crate::portable::SongFormat::Midi,
+            "Enable e_midi's pd feature to play .pd files"
+        );
+        #[cfg(feature = "pd")]
+        let pd = crate::pd::assigned_engine(&song, self.rate as u32).map_err(anyhow::Error::msg)?;
+        self.reset();
+        #[cfg(feature = "pd")]
+        {
+            self.backend = if pd.is_some() {
+                pd_runtime::Backend::Pd
+            } else {
+                pd_runtime::Backend::Synth
+            };
+            self.pd = pd;
+            self.pd_elapsed = 0;
+            self.pd_last = [0.; 2];
+        }
+        self.timeline = Some(timeline);
+        self.assigned = Some(song);
+        self.playing = true;
+        self.error = None;
+        Ok(())
+    }
     fn reset(&mut self) {
         #[cfg(feature = "network")]
         {
+            self.drift_slew.reset();
             self.scheduled = None;
             self.net_last_frame = None;
             self.net_ack = None;
@@ -133,14 +224,38 @@ impl Engine {
         self.clear_voices();
     }
     fn clear_voices(&mut self) {
+        #[cfg(feature = "pd")]
+        if let Some(pd) = &mut self.pd {
+            pd.clear();
+        }
         #[cfg(feature = "audio-ipc")]
         for voice in &self.voices {
             emit(&self.events, &voice.note, false);
         }
         self.voices.clear();
     }
+    #[cfg(any(test, not(feature = "network")))]
     fn sample(&mut self) -> f32 {
+        let sample = self.score_sample();
+        self.mix_cue(sample)
+    }
+    fn mix_cue(&mut self, mut sample: f32) -> f32 {
+        if let Some(cue) = &mut self.cue {
+            if let Some(value) = cue.sample(self.rate) {
+                let value = if self.muted { 0. } else { value * self.volume };
+                sample = (sample + value).clamp(-1., 1.);
+                for channel in &mut self.stereo {
+                    *channel = (*channel + value).clamp(-1., 1.);
+                }
+            } else {
+                self.cue = None;
+            }
+        }
+        sample
+    }
+    fn score_sample(&mut self) -> f32 {
         if !self.playing {
+            self.stereo = [0.; 2];
             return 0.;
         }
         let Some(timeline) = &self.timeline else {
@@ -149,12 +264,17 @@ impl Engine {
         if self.position >= timeline.duration as f64 {
             self.playing = false;
             self.clear_voices();
+            self.stereo = [0.; 2];
             return 0.;
         }
         while self.cursor < timeline.notes.len()
             && timeline.notes[self.cursor].start as f64 <= self.position
         {
             let n = &timeline.notes[self.cursor];
+            if (n.start + n.duration) as f64 <= self.position {
+                self.cursor += 1;
+                continue;
+            }
             if self.voices.len() == VOICES {
                 #[cfg(feature = "audio-ipc")]
                 emit(&self.events, &self.voices[0].note, false);
@@ -162,6 +282,27 @@ impl Engine {
             }
             #[cfg(feature = "audio-ipc")]
             emit(&self.events, n, true);
+            #[cfg(feature = "pd")]
+            if self.backend == pd_runtime::Backend::Pd {
+                #[cfg(feature = "network")]
+                let allowed = self
+                    .performance
+                    .as_ref()
+                    .is_none_or(|(p, g)| p.groups[*g].parts.contains(&n.part));
+                #[cfg(not(feature = "network"))]
+                let allowed = true;
+                if allowed {
+                    if let Some(pd) = &mut self.pd {
+                        pd.note(
+                            n.key,
+                            n.velocity,
+                            ((n.start + n.duration) as f64 - self.position) as f32,
+                            n.program,
+                            n.channel,
+                        );
+                    }
+                }
+            }
             self.voices.push(Voice::new(*n, self.position, self.rate));
             self.cursor += 1;
         }
@@ -201,7 +342,42 @@ impl Engine {
             v.phase = (v.phase + v.step * self.pitch_ratio).fract();
             true
         });
-        self.position += 1. / self.rate;
+        #[cfg(feature = "network")]
+        let transport_rate = self.drift_slew.advance(1. / self.rate);
+        #[cfg(not(feature = "network"))]
+        let transport_rate = 1.;
+        self.stereo = [sum; 2];
+        #[cfg(feature = "pd")]
+        if self.backend == pd_runtime::Backend::Pd {
+            if self.assigned.is_some() && !timeline.duration.is_finite() {
+                // Device timestamps have nanosecond rounding. Quantize to the
+                // nearest frame so a sub-frame error cannot repeat/skip samples.
+                let target = (self.position * self.rate).round() as u64;
+                for _ in 0..4 {
+                    if self.pd_elapsed > target {
+                        break;
+                    }
+                    self.pd_last = self.pd.as_mut().map_or([0.; 2], |pd| pd.next_stereo());
+                    self.pd_elapsed += 1;
+                }
+                self.stereo = if self.pd_elapsed > target {
+                    self.pd_last
+                } else {
+                    [0.; 2]
+                };
+            } else {
+                self.stereo = self.pd.as_mut().map_or([0.; 2], |pd| pd.next_stereo());
+            }
+            sum = (self.stereo[0] + self.stereo[1]) * 0.5;
+        }
+        for value in &mut self.stereo {
+            *value = if self.muted {
+                0.
+            } else {
+                (*value * self.volume).clamp(-1., 1.)
+            };
+        }
+        self.position += transport_rate / self.rate;
         if self.muted {
             0.
         } else {
@@ -265,6 +441,23 @@ impl Default for Player {
     }
 }
 impl Player {
+    pub fn meters(&self) -> crate::metering::Levels {
+        let s = self.state.lock().unwrap();
+        if (s.playing || s.cue.is_some()) && !s.muted {
+            s.meter.levels
+        } else {
+            Default::default()
+        }
+    }
+    pub fn play_coin_cue(&mut self) {
+        let cue = crate::cue::Cue::coin();
+        self.state.lock().unwrap().cue = Some(cue);
+        self.start_worker();
+    }
+    pub fn position_seconds(&self) -> f64 {
+        self.state.lock().unwrap().position
+    }
+
     /// Local identification pitch; leaves score timing and group membership intact.
     pub fn transpose(&self) -> i8 {
         self.state.lock().unwrap().transpose
@@ -277,6 +470,13 @@ impl Player {
             _ => 0,
         };
         s.pitch_ratio = 2f32.powf(s.transpose as f32 / 12.);
+        #[cfg(feature = "pd")]
+        {
+            let transpose = s.transpose;
+            if let Some(pd) = &mut s.pd {
+                pd.transpose(transpose);
+            }
+        }
     }
     #[cfg(feature = "network")]
     pub fn set_group(&mut self, group: u8) {
@@ -329,7 +529,7 @@ impl Player {
                 return;
             }
         }
-        let result = parse_midi(embedded_songs()[self.selected].bytes).and_then(|s| {
+        let result = crate::portable::playback_timeline(self.selected).and_then(|s| {
             crate::arrangement::Arrangement::call_response(
                 &s,
                 self.group_selections,
@@ -348,9 +548,8 @@ impl Player {
     #[cfg(feature = "network")]
     pub fn start_network(&mut self, options: crate::network::Options) {
         self.leave_network();
-        // Joining synchronizes the clock first; never carry independent local
-        // playback into a session and present it as shared playback.
-        {
+        // Guests wait for the host. A new host adopts its current transport.
+        if !options.host {
             let mut state = self.state.lock().unwrap();
             state.set_playing(false);
             state.net_sequence = 0;
@@ -429,9 +628,13 @@ impl Player {
         self.state.lock().unwrap().ipc_status.clone()
     }
     pub fn select(&mut self, index: usize) {
+        let index = if crate::portable::playback_song(index).is_some() {
+            index
+        } else {
+            index.min(embedded_songs().len() - 1)
+        };
         #[cfg(feature = "network")]
         if let Some(n) = &self.network {
-            let index = index.min(embedded_songs().len() - 1);
             if n.status().host {
                 n.play(index);
             } else {
@@ -443,12 +646,38 @@ impl Player {
         {
             self.group_selections = [0, 0];
         }
-        let index = index.min(embedded_songs().len() - 1);
-        let result = self.state.lock().unwrap().load(index);
+        let result = {
+            let mut state = self.state.lock().unwrap();
+            state.load(index).map(|_| state.set_playing(true))
+        };
         if let Err(e) = result {
             self.state.lock().unwrap().error = Some(e.to_string());
+        } else {
+            self.start_worker();
         }
         self.refresh();
+    }
+    /// Assign and play MIDI or a standalone Pd patch; the extension selects DSP.
+    /// Shared assignments reference matching files already embedded in puredata/.
+    pub fn assign(&mut self, song: crate::portable::AssignedSong) -> anyhow::Result<()> {
+        #[cfg(feature = "network")]
+        if let Some(network) = &self.network {
+            #[cfg(feature = "pd")]
+            {
+                let index=crate::pd::embedded_assignment_index(&song).ok_or_else(||anyhow::anyhow!("Shared assignments must match files embedded in e_midi's puredata/ or midi/ folder"))?;
+                network.assign_index(index);
+                return Ok(());
+            }
+            #[cfg(not(feature = "pd"))]
+            anyhow::bail!("Enable the pd feature for shared Pd file assignments");
+        }
+        self.state.lock().unwrap().assign(song)?;
+        self.start_worker();
+        self.refresh();
+        Ok(())
+    }
+    pub fn assign_file(&mut self, path: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
+        self.assign(crate::portable::AssignedSong::from_file(path)?)
     }
     pub fn toggle(&mut self) {
         #[cfg(feature = "network")]
@@ -507,7 +736,10 @@ impl Player {
         self.state.lock().unwrap().volume = self.volume as f32 / 100.;
     }
     pub fn poll(&mut self) -> bool {
-        if self.checked.elapsed() < Duration::from_millis(400) {
+        let cue = self.state.lock().unwrap().cue.is_some();
+        if self.checked.elapsed()
+            < Duration::from_millis(if self.playing || cue { 50 } else { 400 })
+        {
             return false;
         }
         self.checked = Instant::now();
@@ -560,7 +792,12 @@ impl Player {
                 status.push_str(&format!(" · {}", network.request_message));
             }
         }
-        let changed = network_changed
+        if let Some(song) = &state.assigned {
+            status.push_str(&format!(" · {}", song.filename));
+        }
+        let changed = state.playing
+            || state.cue.is_some()
+            || network_changed
             || self.playing != state.playing
             || self.status != status
             || self.selected != state.selected;
@@ -586,41 +823,46 @@ impl Player {
     }
 }
 fn clock(seconds: f64) -> String {
+    if !seconds.is_finite() {
+        return "live".into();
+    }
     let s = seconds as u64;
     format!("{}:{:02}", s / 60, s % 60)
 }
 fn output(state: Arc<Mutex<Engine>>, rx: mpsc::Receiver<()>) -> anyhow::Result<()> {
-    while !state.lock().unwrap().playing {
-        if matches!(
-            rx.recv_timeout(Duration::from_millis(40)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        ) {
-            return Ok(());
-        }
-    }
+    // A worker can be started ahead of playback (for example by the viewer's
+    // IPC connection), warming the device with silence before the first effect.
     let device = cpal::default_host()
         .default_output_device()
         .ok_or_else(|| anyhow::anyhow!("No audio output device"))?;
     let supported = device.default_output_config()?;
     let config: cpal::StreamConfig = supported.into();
-    state.lock().unwrap().rate = config.sample_rate as f64;
+    {
+        let mut engine = state.lock().unwrap();
+        engine.rate = config.sample_rate as f64;
+        #[cfg(feature = "pd")]
+        if engine.backend == pd_runtime::Backend::Pd {
+            let mut pd = if let Some(song) = &engine.assigned {
+                crate::pd::assigned_engine(song, config.sample_rate)
+            } else {
+                crate::pd::engine(engine.selected, config.sample_rate)
+            }
+            .map_err(anyhow::Error::msg)?
+            .ok_or_else(|| anyhow::anyhow!("Pd song missing"))?;
+            pd.transpose(engine.transpose);
+            engine.pd = Some(pd);
+        }
+    }
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => stream::<f32>(&device, &config, state.clone())?,
         cpal::SampleFormat::I16 => stream::<i16>(&device, &config, state.clone())?,
         cpal::SampleFormat::U16 => stream::<u16>(&device, &config, state.clone())?,
         other => anyhow::bail!("Unsupported audio sample format {other:?}"),
     };
-    let mut running = false;
+    // Keep the device draining queued PCM after short sounds finish. Pausing
+    // when the score ends can discard the entire first sound in its buffer.
+    stream.play()?;
     loop {
-        let playing = state.lock().unwrap().playing;
-        if playing != running {
-            if playing {
-                stream.play()?;
-            } else {
-                stream.pause()?;
-            }
-            running = playing;
-        }
         if state.lock().unwrap().error.is_some() {
             break;
         }
@@ -669,7 +911,7 @@ impl Engine {
         let timestamp = generate_event_id();
         let result = match event {
             Event::MidiCommandPlay { song_index, .. } => {
-                if song_index >= embedded_songs().len() {
+                if crate::portable::playback_song(song_index).is_none() {
                     return vec![];
                 }
                 self.load(song_index).map(|_| {
@@ -720,7 +962,9 @@ impl Engine {
             if self.playing {
                 Event::MidiPlaybackStarted {
                     song_index: self.selected,
-                    song_name: embedded_songs()[self.selected].title.into(),
+                    song_name: crate::portable::playback_song(self.selected)
+                        .map_or("Assigned patch", |s| s.title)
+                        .into(),
                     timestamp,
                 }
             } else {
@@ -738,7 +982,9 @@ impl Engine {
             data: serde_json::to_vec(&MidiPlaybackState {
                 is_playing: self.playing,
                 current_song_index: Some(self.selected),
-                current_song_name: embedded_songs()[self.selected].title.into(),
+                current_song_name: crate::portable::playback_song(self.selected)
+                    .map_or("Assigned patch", |s| s.title)
+                    .into(),
                 progress_ms: (self.position * 1000.) as u32,
                 total_duration_ms: self
                     .timeline
@@ -762,7 +1008,12 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device.build_output_stream(
         *config,
         move |data: &mut [T], info| {
-            let mut engine = state.lock().unwrap();
+            // Patch loading and UI commands must never block the device's
+            // realtime callback. Emit silence while the host swaps a score.
+            let Ok(mut engine) = state.try_lock() else {
+                data.fill(T::from_sample(0.));
+                return;
+            };
             #[cfg(feature = "network")]
             let start = {
                 let ts = info.timestamp();
@@ -786,11 +1037,24 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                     let _ = index;
                     engine.sample()
                 };
-                let value = T::from_sample(sample);
-                frame.fill(value);
+                let rate = engine.rate;
+                let stereo = engine.stereo;
+                engine.meter.push(stereo, rate);
+                for (channel, value) in frame.iter_mut().enumerate() {
+                    *value = T::from_sample(if channels == 1 {
+                        sample
+                    } else {
+                        stereo[channel.min(1)]
+                    });
+                }
             }
         },
         move |error| {
+            // AAudio keeps running and tunes its buffer after an xrun. Treating
+            // that recoverable notification as fatal stopped the next Pd song.
+            if error.kind() == cpal::ErrorKind::Xrun {
+                return;
+            }
             let mut state = errors.lock().unwrap();
             state.playing = false;
             state.error = Some(error.to_string());
@@ -802,6 +1066,7 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
 #[cfg(feature = "network")]
 impl Engine {
     pub(crate) fn net_cancel(&mut self) {
+        self.drift_slew.reset();
         if self.scheduled.as_ref().is_some_and(|s| !s.pause) {
             self.set_playing(false);
         }
@@ -809,6 +1074,23 @@ impl Engine {
         self.net_ack = None;
         self.net_turn = None;
         self.performance = None;
+    }
+    pub(crate) fn net_adopt_host(&mut self) -> u64 {
+        #[cfg(feature = "pd")]
+        if let Some(index) = self
+            .assigned
+            .as_ref()
+            .and_then(crate::pd::embedded_assignment_index)
+        {
+            self.selected = index;
+        }
+        self.drift_slew.reset();
+        self.scheduled = None;
+        self.net_ack = None;
+        self.net_turn = None;
+        self.performance = None;
+        self.net_sequence = if self.timeline.is_some() { 1 } else { 0 };
+        self.net_sequence
     }
     #[cfg(test)]
     pub(crate) fn net_test_join_target(&self) -> (Instant, f64) {
@@ -826,6 +1108,7 @@ impl Engine {
         at: Instant,
         turn: Option<u8>,
     ) -> anyhow::Result<()> {
+        self.drift_slew.reset();
         let pending_position = if index.is_none() {
             self.scheduled.as_ref().filter(|s| !s.pause).map(|s| {
                 s.position.unwrap_or(0.) + at.saturating_duration_since(s.at).as_secs_f64()
@@ -854,16 +1137,25 @@ impl Engine {
         });
         Ok(())
     }
+    pub(crate) fn net_observe_drift(&mut self, sequence: u64, error_ms: f64, host_playing: bool) {
+        if sequence == self.net_sequence && self.playing && host_playing && self.scheduled.is_none()
+        {
+            self.drift_slew.observe(error_ms);
+        } else {
+            self.drift_slew.reset();
+        }
+    }
     pub(crate) fn net_position(&self) -> (u64, f64) {
         let mut position = self.position * 1000.;
         if self.playing && self.scheduled.is_none() {
             if let Some(last) = self.net_last_frame {
                 let now = Instant::now();
-                position += if now >= last {
-                    now.duration_since(last).as_secs_f64() * 1000.
-                } else {
-                    -(last.duration_since(now).as_secs_f64() * 1000.)
-                };
+                position += self.drift_slew.factor()
+                    * (if now >= last {
+                        now.duration_since(last).as_secs_f64() * 1000.
+                    } else {
+                        -(last.duration_since(now).as_secs_f64() * 1000.)
+                    } - 1000. / self.rate);
             }
         }
         (self.net_sequence, position.max(0.))
@@ -900,12 +1192,7 @@ impl Engine {
             position_ms.is_finite() && position_ms >= 0.,
             "Invalid join position"
         );
-        let score = parse_midi(
-            embedded_songs()
-                .get(index)
-                .ok_or_else(|| anyhow::anyhow!("Unknown song"))?
-                .bytes,
-        )?;
+        let score = crate::portable::playback_timeline(index)?;
         anyhow::ensure!(
             position_ms <= score.duration as f64 * 1000. + 1.,
             "Join position is beyond the song"
@@ -930,7 +1217,7 @@ impl Engine {
         group: usize,
     ) -> anyhow::Result<()> {
         if let (Some(i), Some(p)) = (index, &plan) {
-            let score = parse_midi(embedded_songs()[i].bytes)?;
+            let score = crate::portable::playback_timeline(i)?;
             p.validate(&score)?;
             anyhow::ensure!(
                 group < p.groups.len(),
@@ -952,9 +1239,22 @@ impl Engine {
         self.playing && self.scheduled.is_none()
     }
     pub(crate) fn net_join_pending(&self) -> bool {
-        self.scheduled
+        let scheduled = self
+            .scheduled
             .as_ref()
-            .is_some_and(|s| s.position.is_some() && !s.pause)
+            .is_some_and(|s| s.position.is_some() && !s.pause);
+        #[cfg(feature = "pd")]
+        if self.playing
+            && self.assigned.is_some()
+            && self
+                .timeline
+                .as_ref()
+                .is_some_and(|t| !t.duration.is_finite())
+            && self.pd_elapsed < (self.position * self.rate).floor() as u64
+        {
+            return true;
+        }
+        scheduled
     }
     pub(crate) fn net_group(&self) -> Option<u8> {
         self.performance.as_ref().map(|(_, group)| *group as u8)
@@ -995,9 +1295,24 @@ impl Engine {
         (seq, pos, self.net_ack.take())
     }
     pub(crate) fn render_at(&mut self, at: Instant) -> f32 {
+        // Device timestamps advance across missed callbacks too. Following only
+        // rendered sample counts made Android hosts slow down after underruns.
+        // Use a signed correction so callback jitter cannot accumulate a bias.
+        if self.playing && self.scheduled.is_none() {
+            if let Some(last) = self.net_last_frame {
+                let gap = if at >= last {
+                    at.duration_since(last).as_secs_f64()
+                } else {
+                    -(last.duration_since(at).as_secs_f64())
+                };
+                self.position =
+                    (self.position + (gap - 1. / self.rate) * self.drift_slew.factor()).max(0.);
+            }
+        }
         if let Some(s) = &self.scheduled {
             if !s.pause && at < s.at {
-                return 0.;
+                self.stereo = [0.; 2];
+                return self.mix_cue(0.);
             }
             if at >= s.at {
                 let s = self.scheduled.take().unwrap();
@@ -1019,6 +1334,23 @@ impl Engine {
                             .rev()
                             .take(VOICES)
                         {
+                            #[cfg(feature = "pd")]
+                            if self.backend == pd_runtime::Backend::Pd
+                                && self
+                                    .performance
+                                    .as_ref()
+                                    .is_none_or(|(p, g)| p.groups[*g].parts.contains(&n.part))
+                            {
+                                if let Some(pd) = &mut self.pd {
+                                    pd.note(
+                                        n.key,
+                                        n.velocity,
+                                        ((n.start + n.duration) as f64 - late).max(0.) as f32,
+                                        n.program,
+                                        n.channel,
+                                    );
+                                }
+                            }
                             self.voices.push(Voice::new(*n, late, self.rate));
                         }
                     }
@@ -1027,11 +1359,12 @@ impl Engine {
             }
         }
         let position = self.position;
-        let mut sample = self.sample();
+        let mut sample = self.score_sample();
         if let (Some(turn), Some(timeline)) = (self.net_turn, &self.timeline) {
             let bar = timeline.bar_at(position);
             if bar % 2 != turn as usize {
                 sample = 0.;
+                self.stereo = [0.; 2];
             } else {
                 // Short ramps keep the handoff click-free, including sustained notes.
                 let begin = timeline.bar_starts[bar];
@@ -1044,19 +1377,401 @@ impl Engine {
                     .min((end - position) / 0.003)
                     .clamp(0., 1.);
                 sample *= gain as f32;
+                for value in &mut self.stereo {
+                    *value *= gain as f32;
+                }
             }
         }
         if let (Some((plan, group)), Some(score)) = (&self.performance, &self.timeline) {
-            sample *= plan.gain(*group, position, score);
+            let gain = plan.gain(*group, position, score);
+            sample *= gain;
+            for value in &mut self.stereo {
+                *value *= gain;
+            }
         }
-        self.net_last_frame = Some(at + Duration::from_secs_f64(1. / self.rate));
-        sample
+        self.net_last_frame = Some(at);
+        self.mix_cue(sample)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "pd")]
+    #[test]
+    fn local_coin_cue_keeps_pd_transport_and_obeys_mute() {
+        let mut e = super::Engine::default();
+        e.load(crate::pd::MIDI_SONGS).unwrap();
+        e.set_playing(true);
+        for _ in 0..4800 {
+            e.sample();
+        }
+        let before = e.position;
+        let selected = e.selected;
+        e.cue = Some(crate::cue::Cue::coin());
+        for _ in 0..4800 {
+            e.sample();
+        }
+        assert!((e.position - before - 0.1).abs() < 0.0001);
+        assert_eq!(e.selected, selected);
+        assert!(e.pd.is_some());
+        e.set_playing(false);
+        let paused = e.position;
+        e.cue = Some(crate::cue::Cue::coin());
+        let energy = (0..12000)
+            .map(|_| {
+                let v = e.sample();
+                v * v
+            })
+            .sum::<f32>();
+        assert!(
+            energy > 0.01,
+            "Connection cue must work while the shared score is paused"
+        );
+        assert_eq!(e.position, paused);
+        e.muted = true;
+        e.cue = Some(crate::cue::Cue::coin());
+        for _ in 0..12000 {
+            assert_eq!(e.sample(), 0.);
+        }
+    }
+    #[cfg(all(feature = "pd", feature = "network"))]
+    #[test]
+    fn enabling_host_adopts_the_live_pd_engine_without_reset() {
+        let mut e = super::Engine::default();
+        e.load(crate::pd::MIDI_SONGS).unwrap();
+        e.set_playing(true);
+        for _ in 0..48000 {
+            e.sample();
+        }
+        let before = e.position;
+        let voices = e.voices.len();
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(e));
+        let pointer = shared.lock().unwrap().pd.as_ref().unwrap() as *const _;
+        let _host = crate::network::Handle::start(
+            std::sync::Arc::downgrade(&shared),
+            crate::network::Options {
+                advertise: false,
+                ..crate::network::Options::host()
+            },
+        );
+        let e = shared.lock().unwrap();
+        assert!(e.playing);
+        assert_eq!(e.position, before);
+        assert_eq!(e.voices.len(), voices);
+        assert_eq!(
+            e.pd.as_ref().unwrap() as *const _,
+            pointer,
+            "Hosting must keep the same live Pd engine"
+        );
+        let (sequence, index, target, playing) = e.net_join_state(2000.).unwrap();
+        assert_eq!(sequence, 1);
+        assert_eq!(index, crate::pd::MIDI_SONGS);
+        assert!(playing);
+        assert!((target - (before * 1000. + 2000.)).abs() < 1.);
+    }
+    #[cfg(all(feature = "pd", feature = "network"))]
+    #[test]
+    fn pd_transport_tracks_device_time_across_missed_buffers() {
+        let mut e = super::Engine::default();
+        let start = std::time::Instant::now();
+        e.net_arm(1, Some(crate::pd::MIDI_SONGS), start, None)
+            .unwrap();
+        e.render_at(start);
+        e.render_at(start + std::time::Duration::from_millis(250));
+        assert!((e.position - 0.25 - 1. / e.rate).abs() < 0.0001);
+        e.render_at(start + std::time::Duration::from_millis(240));
+        assert!(
+            (e.position - 0.24 - 1. / e.rate).abs() < 0.0001,
+            "Signed callback jitter must not create a forward bias"
+        );
+        e.set_playing(false);
+        let paused = e.position;
+        e.set_playing(true);
+        e.render_at(start + std::time::Duration::from_secs(10));
+        assert!(
+            (e.position - paused - 1. / e.rate).abs() < 0.0001,
+            "Resume must retain its paused position"
+        );
+    }
+    #[cfg(feature = "pd")]
+    #[test]
+    fn all_pd_songs_have_zero_preroll_meters_mute_and_automatic_routing() {
+        use super::*;
+        assert_eq!(embedded_songs().len(), 20);
+        let mut e = Engine::default();
+        for (i, song) in crate::pd::SONGS.iter().enumerate() {
+            let index = crate::pd::MIDI_SONGS + i;
+            let timeline = parse_midi(embedded_songs()[index].bytes).unwrap();
+            assert!(
+                timeline.notes[0].start < 0.005,
+                "{} has a count-in",
+                song.title
+            );
+            assert_eq!(timeline.parts.len(), 7);
+            if song.id.contains("stage") {
+                assert!(
+                    timeline
+                        .notes
+                        .iter()
+                        .filter(|note| note.channel == 6)
+                        .all(|note| note.start > 0.005),
+                    "{} starts with a crash",
+                    song.title
+                );
+            }
+            let entry = embedded_songs()[index];
+            e.assign(
+                crate::portable::AssignedSong::new(entry.filename, entry.source_bytes()).unwrap(),
+            )
+            .unwrap();
+            assert!(e.pd.is_some());
+            e.set_playing(true);
+            let mut energy = 0f64;
+            let mut stereo_difference = 0f64;
+            for _ in 0..48000 {
+                let v = e.sample();
+                assert!(v.is_finite());
+                energy += v as f64 * v as f64;
+                stereo_difference += (e.stereo[0] - e.stereo[1]).abs() as f64;
+            }
+            assert!(
+                energy > 0.01,
+                "{} did not play at transport zero",
+                song.title
+            );
+            assert!(
+                stereo_difference > 0.1,
+                "{} lost its stereo mix",
+                song.title
+            );
+            let source = std::str::from_utf8(
+                crate::pd::ASSETS
+                    .iter()
+                    .find(|a| a.name == song.patch)
+                    .unwrap()
+                    .bytes,
+            )
+            .unwrap();
+            assert_eq!(source.matches(" vu 22 160 ").count(), 2);
+            assert!(source.contains("empty empty Mute"));
+            e.muted = true;
+            for _ in 0..64 {
+                assert_eq!(e.sample(), 0.);
+                assert_eq!(e.stereo, [0.; 2]);
+            }
+            e.muted = false;
+        }
+        e.load(0).unwrap();
+        assert!(
+            e.pd.is_none(),
+            "MIDI must automatically return to its original renderer"
+        );
+    }
+    #[cfg(feature = "pd")]
+    #[test]
+    fn assigned_pd_files_play_relative_abstractions_pause_mute_and_return_to_midi() {
+        use crate::portable::{AssignedSong, SongFormat};
+        let directory = std::env::temp_dir().join(format!(
+            "emidi-assigned-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let entry = directory.join("standalone.PD");
+        let voice = directory.join("assigned_voice.pd");
+        std::fs::write(&entry,b"#N canvas 0 0 400 300 12;\n#X obj 20 20 assigned_voice;\n#X obj 20 80 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n").unwrap();
+        std::fs::write(&voice,b"#N canvas 0 0 400 300 12;\n#X obj 20 20 osc~ 330;\n#X obj 20 50 *~ 0.2;\n#X obj 20 80 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n").unwrap();
+        let assigned = AssignedSong::from_file(&entry).unwrap();
+        assert_eq!(assigned.format().unwrap(), SongFormat::PureData);
+        let mut engine = super::Engine::default();
+        engine.assign(assigned).unwrap();
+        assert!(engine.pd.is_some());
+        let mut energy = 0.;
+        for _ in 0..4800 {
+            let value = engine.sample();
+            energy += value * value;
+        }
+        assert!(energy > 1.);
+        engine.set_playing(false);
+        let position = engine.position;
+        for _ in 0..256 {
+            assert_eq!(engine.sample(), 0.);
+        }
+        assert_eq!(engine.position, position);
+        engine.set_playing(true);
+        engine.muted = true;
+        for _ in 0..256 {
+            assert_eq!(engine.sample(), 0.);
+            assert_eq!(engine.stereo, [0.; 2]);
+        }
+        assert!(engine.position > position);
+        engine.muted = false;
+        engine.volume = 0.;
+        for _ in 0..256 {
+            assert_eq!(engine.sample(), 0.);
+        }
+        engine.volume = 0.4;
+        assert!((0..256).any(|_| engine.sample().abs() > 0.001));
+        let midi = AssignedSong::new("again.MID", crate::portable::SONGS[0].bytes).unwrap();
+        engine.assign(midi).unwrap();
+        assert!(engine.pd.is_none());
+        assert!((0..4800).any(|_| engine.sample().abs() > 0.001));
+        let embedded = crate::portable::embedded_songs()
+            .iter()
+            .find(|song| song.format() == SongFormat::PureData)
+            .unwrap();
+        assert!(embedded.source_bytes().starts_with(b"#N canvas "));
+        let bundled = AssignedSong::new(embedded.filename, embedded.source_bytes()).unwrap();
+        assert!(bundled.timeline().unwrap().duration.is_finite());
+        engine.assign(bundled).unwrap();
+        assert!((0..48000).any(|_|engine.sample().abs()>0.001),"Assigning a bundled .pd file must retain its e_midi timeline and companion instruments");
+        assert!(AssignedSong::new("bad.pd", b"not a Pd patch").is_err());
+        assert!(AssignedSong::new("bad.ogg", b"x").is_err());
+        std::fs::remove_file(entry).unwrap();
+        std::fs::remove_file(voice).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+    #[cfg(feature = "pd")]
+    #[test]
+    fn embedded_assigned_companions_and_late_join_share_the_dsp_clock() {
+        let index = crate::pd::file_index("sync-test/clocked-tone.pd").unwrap();
+        let mut host = super::Engine::default();
+        let mut guest = super::Engine::default();
+        let start = Instant::now() + Duration::from_secs(1);
+        host.net_arm(1, Some(index), start, None).unwrap();
+        assert_eq!(host.render_at(start - Duration::from_millis(1)), 0.);
+        let rate = host.rate as usize;
+        let mut peak = 0f32;
+        for i in 0..rate * 3 {
+            peak = peak.max(
+                host.render_at(start + Duration::from_secs_f64(i as f64 / host.rate))
+                    .abs(),
+            );
+        }
+        assert!(
+            peak > 0.02,
+            "Embedded sibling abstraction must consume the WAV"
+        );
+        guest
+            .net_catch_up(
+                1,
+                index,
+                start + Duration::from_secs(3),
+                3000.,
+                true,
+                None,
+                0,
+                false,
+            )
+            .unwrap();
+        for i in 0..rate / 10 {
+            assert_eq!(
+                guest.render_at(start + Duration::from_secs_f64(3. + i as f64 / guest.rate)),
+                0.,
+                "Silent DSP replay before catching up"
+            );
+        }
+        for i in rate / 10..rate * 2 {
+            guest.render_at(start + Duration::from_secs_f64(3. + i as f64 / guest.rate));
+        }
+        assert!(!guest.net_join_pending());
+        assert!((guest.pd_elapsed as f64 / guest.rate - guest.position).abs() < 0.001);
+        for i in rate * 3..rate * 5 {
+            host.render_at(start + Duration::from_secs_f64(i as f64 / host.rate));
+        }
+        let mut energy = 0f64;
+        let mut error = 0f64;
+        for i in 0..rate / 2 {
+            let at = start + Duration::from_secs_f64(5. + i as f64 / host.rate);
+            let a = host.render_at(at);
+            let b = guest.render_at(at);
+            energy += (a as f64).powi(2);
+            error += ((a - b) as f64).powi(2);
+        }
+        assert!(energy > 0.01);
+        assert!(
+            error / energy < 0.001,
+            "Late join PCM diverged: {error}/{energy}"
+        );
+    }
+    #[cfg(feature = "pd")]
+    #[test]
+    fn pd_song_is_selected_automatically_and_obeys_emidi_transport() {
+        let mut e = super::Engine::default();
+        e.load(crate::pd::MIDI_SONGS).unwrap();
+        assert!(e.pd.is_some());
+        e.set_playing(true);
+        let mut energy = 0f64;
+        for _ in 0..144000 {
+            let v = e.sample();
+            assert!(v.is_finite() && v.abs() <= 1.);
+            energy += v as f64 * v as f64;
+        }
+        assert!(energy > 1., "e_midi timeline must drive actual Pd audio");
+        assert!((e.position - 3.).abs() < 0.001);
+        e.muted = true;
+        for _ in 0..128 {
+            assert_eq!(e.sample(), 0.);
+        }
+        e.muted = false;
+        e.volume = 0.;
+        for _ in 0..128 {
+            assert_eq!(e.sample(), 0.);
+        }
+        e.set_playing(false);
+        let position = e.position;
+        assert_eq!(e.sample(), 0.);
+        assert_eq!(e.position, position);
+        e.clear_voices();
+        assert!(e.voices.is_empty());
+    }
+
     use super::*;
+    #[cfg(feature = "network")]
+    #[test]
+    fn follower_drift_changes_transport_continuously_and_resets_on_control() {
+        let at = Instant::now();
+        let mut e = Engine::default();
+        e.timeline = Some(Timeline {
+            notes: vec![PlaybackNote {
+                start: 0.,
+                duration: 8.,
+                channel: 0,
+                key: 69,
+                velocity: 100,
+                program: 32,
+                part: 0,
+            }],
+            parts: vec![],
+            duration: 10.,
+            bar_starts: vec![0., 2., 4., 6., 8.],
+        });
+        e.set_playing(true);
+        e.net_sequence = 7;
+        let mut previous = 0.;
+        for n in 0..240_000 {
+            if n % 24_000 == 0 {
+                e.net_observe_drift(7, 30., true);
+            }
+            e.render_at(at + Duration::from_secs_f64(n as f64 / 48_000.));
+            // Instant quantizes each device timestamp to nanoseconds.
+            let step = e.position - previous;
+            assert!((0.998 / 48_000. - 1e-9..1.002 / 48_000. + 1e-9).contains(&step));
+            previous = e.position;
+        }
+        assert!(e.position < 4.998 && e.position > 4.98);
+        assert_eq!(e.voices.len(), 1, "A sustained voice must not restart");
+        assert_eq!(e.voices[0].step, 440. / 48_000., "Pitch stays at A440");
+        e.net_arm(8, None, at + Duration::from_secs(6), None)
+            .unwrap();
+        assert_eq!(e.drift_slew.factor(), 1.);
+        assert!(e.scheduled.is_some());
+        e.net_cancel();
+        assert_eq!(e.drift_slew.factor(), 1.);
+    }
     #[cfg(feature = "network")]
     #[test]
     fn late_join_restores_sustained_notes_at_the_target_position() {
@@ -1282,7 +1997,7 @@ mod tests {
                 }),
                 ..Default::default()
             };
-            let mut crossings: i32 = 0;
+            let mut crossings = 0;
             let mut last = 0.;
             for _ in 0..4800 {
                 let sample = engine.sample();
@@ -1296,9 +2011,9 @@ mod tests {
         let (base, time) = render(1.);
         let (upper, upper_time) = render(2.);
         let (lower, lower_time) = render(0.5);
-        assert!((base - 44).abs() <= 1);
-        assert!((upper - 88).abs() <= 1);
-        assert!((lower - 22).abs() <= 1);
+        assert!((base as i32 - 44).abs() <= 1);
+        assert!((upper as i32 - 88).abs() <= 1);
+        assert!((lower as i32 - 22).abs() <= 1);
         assert_eq!(time, upper_time);
         assert_eq!(time, lower_time);
     }

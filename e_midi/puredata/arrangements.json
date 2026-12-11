@@ -1,0 +1,44 @@
+[
+  {
+    "id": "entertainer-stage",
+    "title": "The Entertainer",
+    "bpm": 144,
+    "source": "sources/0-song-entertainer.mid",
+    "sha256": "33e4e81ee64ffb2edf90d1c6a1ddee7276507296bfb915c2bb775231a467f066",
+    "sourceNotes": 2621,
+    "leadNotes": 1394,
+    "rhythmNotes": 1227,
+    "events": 4237,
+    "durationSeconds": 127.658,
+    "countInBeats": 0,
+    "metered": true
+  },
+  {
+    "id": "maple-stage",
+    "title": "Maple Leaf Rag",
+    "bpm": 156,
+    "source": "sources/1-song-maple.mid",
+    "sha256": "3dd712a85fabd267f5a2cee5cb23af4683408c2f29b8814721844498f1ee4f66",
+    "sourceNotes": 2566,
+    "leadNotes": 1193,
+    "rhythmNotes": 1373,
+    "events": 4115,
+    "durationSeconds": 111.969,
+    "countInBeats": 0,
+    "metered": true
+  },
+  {
+    "id": "winners-stage",
+    "title": "The Easy Winners",
+    "bpm": 140,
+    "source": "sources/2-song-winners.mid",
+    "sha256": "b4fcdafa0a6929a62e53f4fda0acf6f23f1b1955886d6f68b49c158a7b231c57",
+    "sourceNotes": 2524,
+    "leadNotes": 1271,
+    "rhythmNotes": 1253,
+    "events": 4136,
+    "durationSeconds": 131.271,
+    "countInBeats": 0,
+    "metered": true
+  }
+]

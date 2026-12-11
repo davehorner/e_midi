@@ -1,0 +1,35 @@
+{
+  "id": "fuego-salsa",
+  "title": "Fuego en la esquina",
+  "style": "salsa",
+  "bpm": 184,
+  "events": 2074,
+  "durationSeconds": 65.011,
+  "countInBeats": 0,
+  "metered": true,
+  "source": "Original algorithmically composed score",
+  "sections": [
+    {
+      "name": "Intro",
+      "bars": 4
+    },
+    {
+      "name": "Verse",
+      "bars": 12
+    },
+    {
+      "name": "Mambo",
+      "bars": 16
+    },
+    {
+      "name": "Break",
+      "bars": 4
+    },
+    {
+      "name": "Coro",
+      "bars": 12
+    }
+  ],
+  "leadNotes": 259,
+  "rhythmNotes": 556
+}

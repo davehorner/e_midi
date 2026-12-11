@@ -11,7 +11,7 @@ IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade.
 Use `e_midi` directly from a Rust WASM application:
 
 ```toml
-e_midi = { version = "0.2.0", default-features = false, features = ["web"] }
+e_midi = { version = "0.3.0", default-features = false, features = ["web"] }
 ```
 
 `e_midi::portable::embedded_songs()` provides the 15 embedded MIDI files (three
@@ -35,6 +35,61 @@ Validation: `cargo test -p e_midi --lib --no-default-features`,
 and `node --test e_midi/tests/browser-audio.test.mjs`.
 
 Embedded MIDI licensing is documented in [midi/README.MIDI.md](midi/README.MIDI.md).
+
+## Optional Pure Data playback
+
+For native CLI playback through the system audio device, build with `pd-cli`:
+
+```sh
+cargo build -p e_midi --bin e_midi --features pd-cli
+cargo run -p e_midi --features pd-cli -- list
+cargo run -p e_midi --features pd-cli -- play 15 --duration 10 --meters
+cargo run -p e_midi --features pd-cli -- play-file puredata/fuego-salsa.pd
+```
+
+`play-file` accepts MIDI and Pd files and resolves relative companion files next
+to the patch. `--volume 0..100` and `--muted` control PCM output; `--meters`
+prints stereo RMS/peak readings as `EMIDI_AUDIO` JSON lines. `--duration` limits
+playback in seconds, including standalone patches without a finite timeline.
+The TUI, IPC, dynamic playlists, and MIDI track/tempo overrides continue to use
+the legacy MIDI-port player. Pd playback does not require a MIDI output port.
+
+The local integration adds `pd`, an optional feature depending on `pd-runtime`.
+The five Pd songs ship directly inside e_midi: The Entertainer II, Maple Leaf
+Rag II, The Easy Winners II, Fuego en la esquina (salsa), and Brisa de medianoche
+(bachata). There is no separate song-content crate. See [embedded Pd songs](pd/README.md)
+for the authoring sources, generated assets, catalog API, and browser exporter.
+
+With `pd`, `portable::embedded_songs()` returns 20 entries: the original 15 MIDI
+and effects plus five Pd arrangements. Song selection automatically uses the
+appropriate renderer; callers do not select a backend. e_midi schedules notes,
+groups, shared deadlines, late joining, and drift correction. Pd supplies
+instrument DSP. The arrangements have stereo meters and mute, with no count-in.
+
+Native hosts enable `audio,pd`; browser hosts enable `web,pd` (or `web-network,pd`
+for network playback). Hosts use the `pd-web-assets` feature and
+`e_midi::pd::web_assets()` to serve the shared engine/runtime files directly, or
+`e_midi::pd::write_web_assets(destination)` in their build script to stage the
+shared runtime files. Patches, instruments, and scores are passed from e_midi's
+embedded bytes directly to the AudioWorklet. The editor receives its embedded
+manifest and asset bytes from the host, without song-file requests. No song
+staging or separate asset binary is needed. Music and editor share one engine.
+
+Version `0.3.0` uses the published `pd-runtime 0.1.0` crate.
+Enable `pd-cli` for native MIDI/Pd CLI playback or `web,pd` for browsers.
+
+Pd source files live in [`puredata/`](puredata), beside [`midi/`](midi).
+`portable::Song::filename`, `format()`, and `source_bytes()` expose each embedded
+MIDI/Pd source; Pd entries retain their scheduling timeline in `bytes`. Native and browser
+players also support `assign(AssignedSong::new(filename, bytes)?)` for local
+`.mid`, `.midi`, or `.pd` content. Native `audio::Player::assign_file(path)` resolves
+relative Pd abstractions beside the file. Browser callers provide companion
+bytes in `AssignedSong::assets`. Assignment starts playback automatically.
+Standalone Pd patches use pause, volume, mute, and meters without MIDI notes;
+shared assignments use matching files embedded in `puredata/`, including all
+companions recursively. Participants exchange identities and content hashes.
+Standalone patches follow elapsed DSP time and catch up silently when joining
+a playing host. See [Pd assignment details](pd/README.md#assigning-files).
 
 e_midi is more than a simple midi player.  It currently supports .mid and .xml files.
 MusicXML support is very alpha and if you're interested, PRs are welcome!
@@ -480,9 +535,9 @@ For details and a full index of available sounds, see [README.MIDI.md](midi/READ
 
 ```toml
 # Desktop with e_midi_shared 0.2.0 / iceoryx2 0.10.1 JSON IPC:
-e_midi = { version = "0.2.0", default-features = false, features = ["audio-ipc"] }
+e_midi = { version = "0.3.0", default-features = false, features = ["audio-ipc"] }
 # Android 8+ with AAudio (omit desktop shared-memory IPC):
-# e_midi = { version = "0.2.0", default-features = false, features = ["audio"] }
+# e_midi = { version = "0.3.0", default-features = false, features = ["audio"] }
 ```
 
 `e_midi::audio::Player` provides selection, toggle, mute, volume and poll methods,
@@ -505,3 +560,9 @@ and must use a separate service; do not mix these protocols.
 `cargo test -p e_midi --lib --no-default-features --features audio-ipc` includes a
 real separate-process interoperability test. The ignored child test is launched
 by the parent automatically. On Windows the test needs access to system IPC files.
+
+## Gentle network drift correction
+
+Followers use fresh same-session host progress reports to adjust the musical transport clock without seeking, restarting sustained voices, or changing oscillator pitch. A five-report median (at least three samples) filters isolated timing spikes; errors within 2 ms are left alone. Correction is limited to +/-0.2%, with rate changes limited to 0.1 percentage points per second. Errors above 250 ms are reported but are not automatically sought away.
+
+Correction returns gradually to normal speed after two seconds without usable observations and resets for new transport commands, pauses, or leaving the session. Hosts and ordinary local playback remain at normal speed. Browser correction updates future note timing and group gates while preserving already queued audio; group-gain updates retain short fades. These bounds and simulated clock-skew convergence are tested, but software telemetry does not establish acoustic alignment across physical devices.

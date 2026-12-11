@@ -1,0 +1,31 @@
+{
+  "id": "brisa-bachata",
+  "title": "Brisa de medianoche",
+  "style": "bachata",
+  "bpm": 128,
+  "events": 1737,
+  "durationSeconds": 62.491,
+  "countInBeats": 0,
+  "source": "Original algorithmically composed score",
+  "metered": true,
+  "sections": [
+    {
+      "name": "Intro",
+      "bars": 4
+    },
+    {
+      "name": "Verse",
+      "bars": 12
+    },
+    {
+      "name": "Chorus",
+      "bars": 8
+    },
+    {
+      "name": "Mambo",
+      "bars": 8
+    }
+  ],
+  "leadNotes": 204,
+  "rhythmNotes": 580
+}

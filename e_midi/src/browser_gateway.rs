@@ -40,8 +40,9 @@ pub(crate) fn start(
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("{e}"))?;
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let endpoint = format!("ws://127.0.0.1:{port}/?token={token}");
     let listener = TcpListener::bind(("0.0.0.0", port))?;
+    let port = listener.local_addr()?.port();
+    let endpoint = format!("ws://127.0.0.1:{port}/?token={token}");
     listener.set_nonblocking(true)?;
     let count = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {

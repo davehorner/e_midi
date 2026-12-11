@@ -28,7 +28,7 @@ impl Options {
         Self {
             host: true,
             endpoint: None,
-            port: DEFAULT_PORT,
+            port: 0,
             advertise: true,
         }
     }
@@ -43,6 +43,12 @@ impl Options {
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Status {
+    #[serde(default)]
+    pub connection_events: u64,
+    #[serde(default)]
+    pub remote_endpoint: String,
+    #[serde(default)]
+    pub native_port: u16,
     pub catching_up: bool,
     pub request_message: String,
     pub audible: bool,
@@ -96,11 +102,19 @@ impl Handle {
     }
     pub(crate) fn start(engine: Weak<Mutex<Engine>>, options: Options) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
+        let sequence = if options.host {
+            engine
+                .upgrade()
+                .map_or(0, |engine| engine.lock().unwrap().net_adopt_host())
+        } else {
+            0
+        };
         let status = Arc::new(Mutex::new(Status {
             active: true,
             host: options.host,
             message: "Starting network session".into(),
             my_group: if options.host { 0 } else { 1 },
+            sequence,
             ..Default::default()
         }));
         let (tx, rx) = mpsc::sync_channel(16);
@@ -126,6 +140,13 @@ impl Handle {
     }
     pub(crate) fn play(&self, index: usize) {
         let _ = self.tx.try_send(Command::Play(index, false));
+    }
+    pub(crate) fn assign_index(&self, index: usize) {
+        if self.status().host {
+            self.play(index);
+        } else {
+            self.request(TransportRequest::Play { index });
+        }
     }
     pub(crate) fn trade_bars(&self, index: usize) {
         let _ = self.tx.try_send(Command::Play(index, true));
@@ -201,6 +222,9 @@ fn run(
         status.lock().unwrap().message = "Discovering _e-midi._tcp with Zeroconf".into();
         Some(discover(stop)?)
     };
+    if let Some(endpoint) = &endpoint {
+        status.lock().unwrap().remote_endpoint = endpoint.clone();
+    }
     if options.host {
         config
             .insert_json5(
@@ -222,6 +246,30 @@ fn run(
     let session = zenoh::open(config)
         .wait()
         .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let port = if options.host {
+        session
+            .info()
+            .locators()
+            .wait()
+            .iter()
+            .find_map(|locator| {
+                let text = locator.to_string();
+                text.strip_prefix("tcp/")?
+                    .split('#')
+                    .next()?
+                    .rsplit(':')
+                    .next()?
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|p| *p > 0)
+            })
+            .ok_or_else(|| anyhow::anyhow!("Music host has no listening TCP port"))?
+    } else {
+        options.port
+    };
+    if options.host {
+        status.lock().unwrap().native_port = port;
+    }
     log::info!(
         "e_midi connected role={} endpoint={:?}",
         if options.host { "host" } else { "follower" },
@@ -229,7 +277,11 @@ fn run(
     );
     match crate::browser_gateway::start(
         session.clone(),
-        options.port.saturating_add(1),
+        if options.host && options.port != 0 {
+            port.saturating_add(1)
+        } else {
+            0
+        },
         stop.clone(),
     ) {
         Ok(endpoint) => {
@@ -261,10 +313,10 @@ fn run(
         .wait()
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     if options.host && options.advertise {
-        advertise(options.port, stop.clone(), status.clone());
+        advertise(port, stop.clone(), status.clone());
     }
     status.lock().unwrap().message = if options.host {
-        format!("Host :{} · waiting for phone", options.port)
+        format!("Host :{} · waiting for phone", port)
     } else {
         format!("Connecting to {}", endpoint.unwrap())
     };
@@ -272,7 +324,7 @@ fn run(
         "e_midi network role={} id={} port={}",
         if options.host { "host" } else { "follower" },
         id,
-        options.port
+        port
     );
     let mut host_id = if options.host { Some(id.clone()) } else { None };
     let mut host_seen = Instant::now();
@@ -280,7 +332,7 @@ fn run(
     let mut peers: HashMap<String, (Instant, bool, u8)> = HashMap::new();
     let mut group = if options.host { 0u8 } else { 1u8 };
     let mut performance: Option<crate::arrangement::Arrangement> = None;
-    let mut sequence = 0;
+    let mut sequence = status.lock().unwrap().sequence;
     let mut last_control = 0;
     let mut last_tick = Instant::now() - Duration::from_secs(2);
     let mut last_report = Instant::now();
@@ -470,11 +522,15 @@ fn run(
                     if peers.len() >= 64 && !peers.contains_key(&node) {
                         continue;
                     }
-                    if !peers.get(&node).is_some_and(|(_, ready, _)| *ready) {
+                    let newly_ready = !peers.get(&node).is_some_and(|(_, ready, _)| *ready);
+                    if newly_ready {
                         joining.insert(node.clone());
                     }
                     peers.insert(node, (Instant::now(), true, group));
                     let mut s = status.lock().unwrap();
+                    if newly_ready {
+                        s.connection_events += 1;
+                    }
                     s.rtt_ms = Some(rtt);
                     s.offset_ms = Some(offset);
                 }
@@ -503,8 +559,7 @@ fn run(
                         continue;
                     }
                     if let Some(i) = index {
-                        if i >= embedded_songs().len() || hash(embedded_songs()[i].bytes) != remote
-                        {
+                        if crate::session::song_hash(i).as_deref() != Some(remote.as_str()) {
                             continue;
                         }
                     }
@@ -590,14 +645,12 @@ fn run(
                     };
                     if ours == seq && seq > 0 && !pending {
                         let offset = estimate.best().unwrap().1;
-                        status.lock().unwrap().drift_ms = Some(
-                            pos - (position_ms
-                                + if playing {
-                                    clock.now() + offset - at
-                                } else {
-                                    0.
-                                }),
-                        );
+                        let age = clock.now() + offset - at;
+                        let drift = pos - (position_ms + if playing { age } else { 0. });
+                        status.lock().unwrap().drift_ms = Some(drift);
+                        if (0. ..=1500.).contains(&age) {
+                            audio.lock().unwrap().net_observe_drift(seq, drift, playing);
+                        }
                     }
                 }
                 _ => {}
@@ -624,10 +677,7 @@ fn run(
                     s.group_counts[*g as usize] += 1;
                 }
             }
-            s.message = format!(
-                "Host :{} · {} peer(s), {} ready",
-                options.port, s.peers, s.ready
-            );
+            s.message = format!("Host :{} · {} peer(s), {} ready", port, s.peers, s.ready);
         }
         for (command, requester) in commands
             .try_iter()
@@ -703,12 +753,12 @@ fn run(
                 status.lock().unwrap().message = "Trade bars needs exactly one ready guest".into();
                 continue;
             }
-            if index.is_some_and(|i| i >= embedded_songs().len()) {
+            if index.is_some_and(|i| crate::portable::playback_song(i).is_none()) {
                 reply(false, "Unknown song")?;
                 continue;
             }
             if let (Some(i), Some(plan)) = (index, &plan) {
-                let score = crate::portable::parse_midi(embedded_songs()[i].bytes)?;
+                let score = crate::portable::playback_timeline(i)?;
                 if plan.validate(&score).is_err()
                     || group as usize >= plan.groups.len()
                     || peers
@@ -739,7 +789,9 @@ fn run(
             }
             sequence += 1;
             let at = clock.now() + LEAD_MS;
-            let hash = index.map_or_else(String::new, |i| hash(embedded_songs()[i].bytes));
+            let hash = index
+                .and_then(crate::session::song_hash)
+                .unwrap_or_default();
             // Preload and arm before publishing the common deadline.
             {
                 let mut e = audio.lock().unwrap();
@@ -826,7 +878,7 @@ fn run(
                             sequence,
                             at,
                             index: Some(index),
-                            hash: hash(embedded_songs()[index].bytes),
+                            hash: crate::session::song_hash(index).unwrap_or_default(),
                             alternating,
                             performance: performance.clone(),
                         },
@@ -1261,6 +1313,101 @@ mod tests {
     }
     #[test]
     fn group_arrangement_reaches_multiple_guests_in_one_group() {
+        check_group_arrangement(0);
+    }
+    #[test]
+    fn independent_hosts_get_unique_random_ports() {
+        let engines: Vec<_> = (0..2)
+            .map(|_| Arc::new(Mutex::new(Engine::default())))
+            .collect();
+        let hosts: Vec<_> = engines
+            .iter()
+            .map(|e| {
+                Handle::start(
+                    Arc::downgrade(e),
+                    Options {
+                        advertise: false,
+                        ..Options::host()
+                    },
+                )
+            })
+            .collect();
+        let started = Instant::now();
+        while hosts.iter().any(|h| h.status().browser_endpoint.is_empty())
+            && started.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let first = hosts[0].status();
+        let second = hosts[1].status();
+        assert!(first.native_port > 0 && second.native_port > 0);
+        assert_ne!(first.native_port, second.native_port);
+        assert!(!first.browser_endpoint.is_empty() && !second.browser_endpoint.is_empty());
+        assert_ne!(
+            first.browser_endpoint.split("/?").next(),
+            second.browser_endpoint.split("/?").next()
+        );
+    }
+    #[cfg(feature = "pd")]
+    #[test]
+    fn new_host_continues_local_pd_and_new_guest_catches_up() {
+        let start = Instant::now();
+        let engine = Arc::new(Mutex::new(Engine::default()));
+        {
+            let mut e = engine.lock().unwrap();
+            e.net_arm(
+                0,
+                Some(crate::pd::MIDI_SONGS),
+                start - Duration::from_secs(5),
+                None,
+            )
+            .unwrap();
+            e.render_at(start);
+        }
+        let host = Handle::start(
+            Arc::downgrade(&engine),
+            Options {
+                advertise: false,
+                ..Options::host()
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while host.status().native_port == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let guest_engine = Arc::new(Mutex::new(Engine::default()));
+        let guest = Handle::start(
+            Arc::downgrade(&guest_engine),
+            Options::join(Some(format!("tcp/127.0.0.1:{}", host.status().native_port))),
+        );
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while guest.status().start_error_ms.is_none() && Instant::now() < deadline {
+            let now = Instant::now();
+            engine.lock().unwrap().render_at(now);
+            guest_engine.lock().unwrap().render_at(now);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            guest.status().start_error_ms.is_some(),
+            "{:?}",
+            guest.status()
+        );
+        let position = engine.lock().unwrap().net_test_position();
+        let joined = guest_engine.lock().unwrap().net_test_position();
+        assert!(position > 7., "Host must continue its existing score");
+        assert!((position - joined).abs() < 0.03);
+        assert_eq!(
+            host.status().sequence,
+            1,
+            "Connecting must not restart the host"
+        );
+    }
+    #[cfg(feature = "pd")]
+    #[test]
+    fn pd_group_arrangement_reaches_multiple_guests_in_one_group() {
+        check_group_arrangement(crate::pd::MIDI_SONGS);
+    }
+    fn check_group_arrangement(index: usize) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
@@ -1285,14 +1432,14 @@ mod tests {
             })
             .collect();
         let started = Instant::now();
-        while host.status().ready < 2 && started.elapsed() < Duration::from_secs(12) {
+        while host.status().group_counts[1] < 2 && started.elapsed() < Duration::from_secs(12) {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(host.status().group_counts[0], 1);
         assert_eq!(host.status().group_counts[1], 2);
-        let score = crate::portable::parse_midi(embedded_songs()[0].bytes).unwrap();
+        let score = crate::portable::parse_midi(embedded_songs()[index].bytes).unwrap();
         host.perform(
-            0,
+            index,
             crate::arrangement::Arrangement::call_response(&score, [1, 2], 1).unwrap(),
         );
         let started = Instant::now();

@@ -1,15 +1,35 @@
-26/12/07|9b780ec|0.2.0
-## [0.2.0] - 2026-12-07
+﻿26/12/11|d09194c|0.3.0
+## [0.3.0] - 2026-12-11
 
 ### Added
 
-- Synchronized native and browser LAN playback, score-derived bars, parts, group arrangements, and late-join catch-up.
-- Optional Zenoh networking and zeroconf discovery. Android NSD support requires the consumer-side zeroconf patch documented in support/NETWORK_PLAYBACK.md.
+- Optional Pure Data playback through the versioned `pd-runtime` dependency.
+- Five embedded Pd arrangements and their companion files under `puredata/`:
+  Salsa, Bachata, The Entertainer II, Maple Leaf Rag II, and The Easy Winners II.
+- `AssignedSong` playback for MIDI and Pd with automatic renderer selection,
+  companion files, stereo meters, volume, mute, and shared transport.
+- Direct embedded song delivery to the AudioWorklet and a shared browser engine.
+- Deterministic standalone Pd late joining with silent DSP catch-up.
+
+- Native `pd-cli` playback, file assignment with relative companions, timed
+  playback, stereo JSON meters, volume, and mute without a MIDI output port.
 
 ### Changed
 
-- Upgrade iceoryx2 to 0.10.1 and isolate the incompatible JSON event bus as `e_midi_events_v010`. Both IPC peers must upgrade.
+- Shared Pd assignments identify matching embedded content on every participant;
+  sessions exchange identities and hashes rather than uploading song files.
+- Hosting preserves the active transport; pairing and connection state remain
+  available while the application is running.
 
-### Fixed
+### Compatibility
 
-- Windows delayed WebSocket handshakes and padded IPC payload decoding.
+- Without `pd`, the original MIDI catalog and renderer remain available.
+- Enabling `pd` adds five arrangements to the embedded catalog. Native Pd
+  builds require a C compiler and Rust 1.100 through `pd-runtime`.
+
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+

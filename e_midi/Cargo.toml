@@ -1,6 +1,6 @@
 [package]
 name = "e_midi"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 authors = ["David Horner"]
 description = "An interactive/CLI/library MIDI player with advanced playback options, looping, and scan modes."
@@ -11,18 +11,21 @@ repository = "https://github.com/davehorner/e_midi/"
 keywords = ["midi", "music", "audio", "player", "interactive"]
 categories = ["multimedia::audio", "command-line-utilities"]
 rust-version = "1.89"
-# Keep local experiments and media out of published crates.
+
 include = [
   "CHANGELOG.md",
   "Cargo.toml",
   "LAST_RELEASE",
+  "LICENSE",
   "README.md",
   "build.rs",
   "build_native.rs",
+  "examples/assigned_pd_songs.rs",
   "examples/demo_focus_resize_move_play_resume.rs",
   "examples/inspect_score.rs",
   "examples/musicxml_to_timeline.rs",
   "examples/network_session.rs",
+  "examples/pd_transitions.rs",
   "examples/simple.rs",
   "midi/0-song-entertainer.mid",
   "midi/1-song-maple.mid",
@@ -40,6 +43,50 @@ include = [
   "midi/success.mid",
   "midi/success_2.mid",
   "midi/warning.mid",
+  "pd/README.md",
+  "pd/editor/assets.bin",
+  "pd/editor/examples.json",
+  "pd/editor/manifest.json",
+  "pd/examples.json",
+  "puredata/README.md",
+  "puredata/arrangements.json",
+  "puredata/bachata-percussion.pd",
+  "puredata/bachata-requinto.pd",
+  "puredata/bachata-segunda.pd",
+  "puredata/bachata.json",
+  "puredata/brisa-bachata-score.txt",
+  "puredata/brisa-bachata-timeline.mid",
+  "puredata/brisa-bachata.pd",
+  "puredata/clocked-tone.pd",
+  "puredata/entertainer-stage-rock-timeline.mid",
+  "puredata/entertainer-stage-rock.pd",
+  "puredata/entertainer-stage-score.txt",
+  "puredata/fuego-salsa-score.txt",
+  "puredata/fuego-salsa-timeline.mid",
+  "puredata/fuego-salsa.pd",
+  "puredata/manifest.json",
+  "puredata/maple-stage-rock-timeline.mid",
+  "puredata/maple-stage-rock.pd",
+  "puredata/maple-stage-score.txt",
+  "puredata/rock-bass.pd",
+  "puredata/rock-drums.pd",
+  "puredata/rock-lead.pd",
+  "puredata/rock-rhythm.pd",
+  "puredata/salsa-bass.pd",
+  "puredata/salsa-brass.pd",
+  "puredata/salsa-percussion.pd",
+  "puredata/salsa-piano.pd",
+  "puredata/salsa.json",
+  "puredata/sources/0-song-entertainer.mid",
+  "puredata/sources/1-song-maple.mid",
+  "puredata/sources/2-song-winners.mid",
+  "puredata/sources/SOURCE_LICENSE.txt",
+  "puredata/sync-test/clocked-tone.pd",
+  "puredata/sync-test/gain.wav",
+  "puredata/sync-test/voice.pd",
+  "puredata/winners-stage-rock-timeline.mid",
+  "puredata/winners-stage-rock.pd",
+  "puredata/winners-stage-score.txt",
   "src/arrangement.rs",
   "src/audio.rs",
   "src/audio_ipc.rs",
@@ -51,6 +98,7 @@ include = [
   "src/browser_gateway.rs",
   "src/browser_session.rs",
   "src/cli.rs",
+  "src/cue.rs",
   "src/ipc/events.rs",
   "src/ipc/mod.rs",
   "src/ipc/music_sync_publisher.rs",
@@ -61,8 +109,12 @@ include = [
   "src/ipc/types.rs",
   "src/lib.rs",
   "src/main.rs",
+  "src/metering.rs",
   "src/native.rs",
   "src/network.rs",
+  "src/pd.rs",
+  "src/pd/songs.rs",
+  "src/pd/web_assets.rs",
   "src/portable.rs",
   "src/session.rs",
   "src/tui.rs",
@@ -73,6 +125,9 @@ include = [
 autobins = false
 
 [features]
+pd = ["dep:pd-runtime"]
+pd-cli = ["native", "audio", "pd"]
+pd-web-assets = ["pd", "pd-runtime/web-assets"]
 default = ["native"]
 native = ["dep:midir", "dep:crossterm", "dep:ratatui", "dep:clap", "dep:ctrlc", "dep:iceoryx2", "dep:serde", "dep:serde_json", "dep:crossbeam-queue", "dep:dashmap", "dep:musicxml", "dep:rand", "dep:e_midi_shared", "dep:which", "dep:e_grid", "dep:winapi"]
 web = ["dep:wasm-bindgen", "dep:js-sys"]
@@ -120,14 +175,17 @@ e_midi_shared = { version = "0.2.0", path = "../e_midi_shared", features = [], o
 # e_midi_shared = { path = "../e_midi_shared" }
 which = { version = "8.0.7", optional = true }
 
+
 [target.'cfg(target_family = "wasm")'.dependencies]
+pd-runtime = { version = "0.1.0", optional = true, default-features = false, features = ["web"] }
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
 web-sys = { version = "0.3", optional = true, features = ["WebSocket", "MessageEvent", "Event", "ErrorEvent"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+pd-runtime = { version = "0.1.0", optional = true, default-features = false, features = ["native"] }
 cpal = { version = "0.18.2", optional = true }
-zenoh = { version = "=1.10.2", default-features = false, features = ["transport_tcp"], optional = true }
+zenoh = { version = "=1.10.2", default-features = false, features = ["transport_tcp", "unstable"], optional = true }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }
 getrandom = { version = "0.4", optional = true }
 
@@ -156,5 +214,13 @@ path = "src/bin/e_midi_ipc_player.rs"
 required-features = ["native"]
 
 [[example]]
-name = "network_session"
-required-features = ["network"]
+name = "assigned_pd_songs"
+required-features = ["pd", "network"]
+
+[[example]]
+name = "pd_transitions"
+required-features = ["audio", "pd"]
+
+[[example]]
+name = 'network_session'
+required-features = ['network']

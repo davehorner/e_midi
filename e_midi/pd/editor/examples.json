@@ -1,0 +1,82 @@
+[
+  {
+    "id": "fuego-salsa",
+    "title": "Fuego en la esquina",
+    "category": "Salsa",
+    "path": "music/fuego-salsa.pd",
+    "description": "184 BPM original salsa: piano montuno, brass, tumbao bass, congas, timbales, cowbell and 2-3 clave. Live mix + stereo RMS/peak. Ctrl+E: Run.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "bng",
+        "selector": "bang",
+        "values": []
+      }
+    ],
+    "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+  },
+  {
+    "id": "brisa-bachata",
+    "title": "Brisa de medianoche",
+    "category": "Bachata",
+    "path": "music/brisa-bachata.pd",
+    "description": "Original bachata at 128 BPM: plucked requinto and segunda guitars, syncopated bass, bongos and guira. Intro / verse / chorus / mambo. Live stereo RMS + peak meters; Ctrl+E for Run controls.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "bng",
+        "selector": "bang",
+        "values": []
+      }
+    ],
+    "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+  },
+  {
+    "id": "entertainer-stage-rock",
+    "title": "The Entertainer II",
+    "category": "Stage II \u00b7 VU + peak",
+    "path": "music/entertainer-stage-rock.pd",
+    "description": "144 BPM Stage II: wider guitars and extra amp drive. Live stereo RMS bars + decaying peak markers in dBFS after the master. Ctrl+E switches to Run for controls.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "bng",
+        "selector": "bang",
+        "values": []
+      }
+    ],
+    "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+  },
+  {
+    "id": "maple-stage-rock",
+    "title": "Maple Leaf Rag II",
+    "category": "Stage II \u00b7 VU + peak",
+    "path": "music/maple-stage-rock.pd",
+    "description": "156 BPM Stage II: wider guitars and extra amp drive. Live stereo RMS bars + decaying peak markers in dBFS after the master. Ctrl+E switches to Run for controls.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "bng",
+        "selector": "bang",
+        "values": []
+      }
+    ],
+    "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+  },
+  {
+    "id": "winners-stage-rock",
+    "title": "The Easy Winners II",
+    "category": "Stage II \u00b7 VU + peak",
+    "path": "music/winners-stage-rock.pd",
+    "description": "140 BPM Stage II: wider guitars and extra amp drive. Live stereo RMS bars + decaying peak markers in dBFS after the master. Ctrl+E switches to Run for controls.",
+    "startup": [
+      {
+        "kind": "obj",
+        "text": "bng",
+        "selector": "bang",
+        "values": []
+      }
+    ],
+    "source": "Source: e_midi embedded song catalog / editable Pd arrangement"
+  }
+]

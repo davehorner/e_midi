@@ -6,6 +6,7 @@ pub mod audio;
 mod audio_ipc;
 #[cfg(all(feature = "web", target_family = "wasm"))]
 pub mod browser;
+pub mod metering;
 #[cfg(feature = "native")]
 mod native;
 #[cfg(all(feature = "network", not(target_family = "wasm")))]
@@ -22,3 +23,9 @@ mod browser_gateway;
 mod browser_session;
 #[cfg(any(feature = "network", feature = "web-network"))]
 mod session;
+
+#[cfg(any(feature = "audio", all(feature = "web", target_family = "wasm")))]
+mod cue;
+/// Optional Pure Data backend. Enabling this feature does not select it.
+#[cfg(feature = "pd")]
+pub mod pd;

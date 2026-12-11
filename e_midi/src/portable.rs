@@ -16,14 +16,126 @@ pub fn part_display_name(name: &str) -> String {
 type ActiveNote = (f32, u8, u8, u16); // start, velocity, program, source part
 type SustainedNote = (u8, f32, u8, u8, u16); // key plus active note fields
 
+#[derive(Clone, Copy)]
 pub struct Song {
     pub title: &'static str,
+    /// Source filename; Pd entries retain their MIDI transport in `bytes`.
+    pub filename: &'static str,
     pub bytes: &'static [u8],
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SongFormat {
+    Midi,
+    PureData,
+}
+impl SongFormat {
+    pub fn from_filename(name: &str) -> Result<Self> {
+        match name
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "mid" | "midi" => Ok(Self::Midi),
+            "pd" => Ok(Self::PureData),
+            _ => anyhow::bail!("Unsupported song file; expected .mid, .midi, or .pd"),
+        }
+    }
+}
+impl Song {
+    pub fn format(&self) -> SongFormat {
+        SongFormat::from_filename(self.filename).expect("Embedded song format")
+    }
+    /// Original MIDI/Pd source; `bytes` remains the scheduling MIDI timeline.
+    pub fn source_bytes(&self) -> &'static [u8] {
+        #[cfg(feature = "pd")]
+        if self.format() == SongFormat::PureData {
+            if let Some(asset) = crate::pd::ASSETS
+                .iter()
+                .find(|asset| asset.name == self.filename)
+            {
+                return asset.bytes;
+            }
+        }
+        self.bytes
+    }
+}
+
+/// A locally assigned MIDI file or standalone Pd patch. No backend selection.
+#[derive(Clone)]
+pub struct AssignedSong {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+    pub assets: Vec<(String, Vec<u8>)>,
+    #[cfg(not(target_family = "wasm"))]
+    pub path: Option<std::path::PathBuf>,
+}
+impl AssignedSong {
+    pub fn new(filename: &str, bytes: &[u8]) -> Result<Self> {
+        let song = Self {
+            filename: filename.into(),
+            bytes: bytes.to_vec(),
+            assets: vec![],
+            #[cfg(not(target_family = "wasm"))]
+            path: None,
+        };
+        song.timeline()?;
+        Ok(song)
+    }
+    pub fn format(&self) -> Result<SongFormat> {
+        SongFormat::from_filename(&self.filename)
+    }
+    pub fn timeline(&self) -> Result<Timeline> {
+        match self.format()? {
+            SongFormat::Midi => parse_midi(&self.bytes),
+            SongFormat::PureData => {
+                ensure!(
+                    std::str::from_utf8(&self.bytes)?
+                        .trim_start()
+                        .starts_with("#N canvas "),
+                    "Invalid Pd patch header"
+                );
+                #[cfg(feature = "pd")]
+                if let Some(song) = self.embedded_pd_song() {
+                    return parse_midi(song.timeline);
+                }
+                Ok(Timeline {
+                    notes: vec![],
+                    parts: vec![],
+                    duration: f32::INFINITY,
+                    bar_starts: vec![0.],
+                })
+            }
+        }
+    }
+    #[cfg(feature = "pd")]
+    pub(crate) fn embedded_pd_song(&self) -> Option<&'static pd_runtime::catalog::Song> {
+        crate::pd::SONGS.iter().find(|song| {
+            song.patch.eq_ignore_ascii_case(&self.filename)
+                && crate::pd::ASSETS
+                    .iter()
+                    .any(|asset| asset.name == song.patch && asset.bytes == self.bytes)
+        })
+    }
+    #[cfg(not(target_family = "wasm"))]
+    pub fn from_file(path: impl AsRef<std::path::Path>) -> Result<Self> {
+        let path = path.as_ref().canonicalize()?;
+        let mut song = Self::new(
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| anyhow::anyhow!("Invalid song filename"))?,
+            &std::fs::read(&path)?,
+        )?;
+        song.path = Some(path);
+        Ok(song)
+    }
 }
 macro_rules! song {
     ($title:literal, $file:literal) => {
         Song {
             title: $title,
+            filename: concat!($file, ".mid"),
             bytes: include_bytes!(concat!("../midi/", $file, ".mid")),
         }
     };
@@ -221,6 +333,12 @@ pub fn parse_midi(bytes: &[u8]) -> Result<Timeline> {
         .iter()
         .map(|n| n.start + n.duration)
         .fold(0f32, f32::max);
+    #[cfg(feature = "pd")]
+    let duration = crate::pd::catalog()
+        .songs
+        .iter()
+        .find(|song| song.timeline == bytes)
+        .map_or(duration, |song| duration.max(song.duration_seconds));
     ensure!(
         !notes.is_empty() && duration.is_finite(),
         "MIDI contains no playable notes"
@@ -302,18 +420,67 @@ fn bar_boundaries(events: &[(u64, TrackEventKind<'_>)], ppq: u16, end: f64) -> R
     Ok(bars)
 }
 
+#[cfg(feature = "pd")]
+static CATALOG: std::sync::OnceLock<Vec<Song>> = std::sync::OnceLock::new();
 pub fn embedded_songs() -> &'static [Song] {
-    SONGS
+    #[cfg(feature = "pd")]
+    {
+        CATALOG.get_or_init(|| {
+            SONGS
+                .iter()
+                .copied()
+                .chain(crate::pd::catalog().songs.iter().map(|song| Song {
+                    title: song.title,
+                    filename: song.patch,
+                    bytes: song.timeline,
+                }))
+                .collect()
+        })
+    }
+    #[cfg(not(feature = "pd"))]
+    {
+        SONGS
+    }
+}
+/// Resolve a catalog song or a standalone patch embedded in puredata/.
+pub fn playback_song(index: usize) -> Option<Song> {
+    if let Some(song) = embedded_songs().get(index) {
+        return Some(*song);
+    }
+    #[cfg(feature = "pd")]
+    if let Some(asset) = index
+        .checked_sub(crate::pd::FILE_INDEX_BASE)
+        .and_then(|i| crate::pd::ASSETS.get(i))
+        .filter(|asset| asset.name.to_ascii_lowercase().ends_with(".pd"))
+    {
+        return Some(Song {
+            title: asset.name,
+            filename: asset.name,
+            bytes: asset.bytes,
+        });
+    }
+    None
+}
+pub fn playback_timeline(index: usize) -> Result<Timeline> {
+    #[cfg(feature = "pd")]
+    if let Some(song) = crate::pd::assigned_file(index) {
+        return song.timeline();
+    }
+    parse_midi(
+        playback_song(index)
+            .ok_or_else(|| anyhow::anyhow!("Unknown song"))?
+            .bytes,
+    )
 }
 /// Small, shared metadata cache; avoids reparsing MIDI when rendering controls.
 pub fn song_parts(index: usize) -> &'static [MusicalPart] {
     static PARTS: std::sync::OnceLock<Vec<Vec<MusicalPart>>> = std::sync::OnceLock::new();
     &PARTS.get_or_init(|| {
-        SONGS
+        embedded_songs()
             .iter()
             .map(|s| parse_midi(s.bytes).map(|t| t.parts).unwrap_or_default())
             .collect()
-    })[index.min(SONGS.len() - 1)]
+    })[index.min(embedded_songs().len() - 1)]
 }
 #[cfg(test)]
 mod tests {

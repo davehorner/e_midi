@@ -1,5 +1,7 @@
 # e_midi - Interactive MIDI Player
 
+Version 0.3.0 adds optional Pure Data playback, five embedded Pd arrangements, and native CLI playback without a MIDI output port. See [Pd setup and CLI commands](e_midi/README.md#optional-pure-data-playback).
+
 e_midi is more than a simple midi player.  It currently supports .mid and .xml files.
 MusicXML support is very alpha and if you're interested, PRs are welcome!
 

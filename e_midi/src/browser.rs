@@ -6,6 +6,11 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(module = "/src/browser_audio.js")]
 extern "C" {
+    #[wasm_bindgen(js_name=playCue)]
+    fn play_cue(notes: &js_sys::Float32Array);
+    #[cfg(feature = "pd")]
+    #[wasm_bindgen(js_name=configurePdSong)]
+    fn configure_pd_song_js(id: &str, asset_hash: &str, catalog: &JsValue);
     #[wasm_bindgen(js_name = setTranspose)]
     fn set_transpose(value: i8);
     #[wasm_bindgen(js_name = loadSong)]
@@ -18,12 +23,117 @@ extern "C" {
     fn set_volume(volume: f32);
     #[wasm_bindgen(js_name = readState)]
     fn read_state() -> js_sys::Array;
+    #[wasm_bindgen(js_name=readLevels)]
+    fn read_levels() -> js_sys::Array;
     #[cfg(feature = "web-network")]
     #[wasm_bindgen(js_name=enableNetworkAudio)]
     fn enable_audio() -> String;
     #[cfg(feature = "web-network")]
     #[wasm_bindgen(js_name=chooseNetworkEndpoint)]
     fn choose_endpoint(edit: bool) -> String;
+}
+
+#[cfg(feature = "pd")]
+thread_local! {
+    // Construct lazily on first Pd selection, just as MIDI notes are copied to JS.
+    static PD_CATALOG:JsValue={
+        fn field(object:&js_sys::Object,key:&str,value:&JsValue){js_sys::Reflect::set(object,&JsValue::from_str(key),value).unwrap();}
+        let catalog=js_sys::Object::new();
+        field(&catalog,"assetHash",&JsValue::from_str(crate::pd::ASSET_HASH));
+        field(&catalog,"midiPatch",&JsValue::from_str(pd_runtime::MIDI_PATCH));
+        field(&catalog,"voicePatch",&JsValue::from_str(pd_runtime::MIDI_VOICE));
+        let songs=js_sys::Array::new();
+        for song in crate::pd::SONGS{
+            let value=js_sys::Object::new();field(&value,"id",&song.id.into());field(&value,"patch",&song.patch.into());songs.push(&value);
+        }
+        let files=js_sys::Array::new();
+        for asset in crate::pd::ASSETS{
+            let value=js_sys::Object::new();field(&value,"name",&asset.name.into());
+            if asset.name.ends_with(".pd")||asset.name.ends_with(".txt"){field(&value,"text",&JsValue::from_str(std::str::from_utf8(asset.bytes).expect("Embedded Pd text is UTF-8")));}
+            else{field(&value,"bytes",&js_sys::Uint8Array::from(asset.bytes));}files.push(&value);
+        }
+        field(&catalog,"songs",&songs);field(&catalog,"files",&files);catalog.into()
+    };
+    static ASSIGNED_ID:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};
+}
+#[cfg(feature = "pd")]
+pub(crate) fn configure_pd_song(id: &str, asset_hash: &str) {
+    if id.is_empty() {
+        configure_pd_song_js(id, asset_hash, &JsValue::NULL);
+    } else {
+        PD_CATALOG.with(|catalog| configure_pd_song_js(id, asset_hash, catalog));
+    }
+}
+#[cfg(feature = "pd")]
+fn configure_assigned_pd_identity(
+    song: &crate::portable::AssignedSong,
+    id: &str,
+    hash: &str,
+) -> anyhow::Result<()> {
+    fn field(object: &js_sys::Object, key: &str, value: &JsValue) {
+        js_sys::Reflect::set(object, &key.into(), value).unwrap();
+    }
+    let catalog = js_sys::Object::new();
+    field(&catalog, "assetHash", &hash.into());
+    field(&catalog, "midiPatch", &pd_runtime::MIDI_PATCH.into());
+    field(&catalog, "voicePatch", &pd_runtime::MIDI_VOICE.into());
+    let entry = js_sys::Object::new();
+    field(&entry, "id", &id.into());
+    field(&entry, "patch", &song.filename.as_str().into());
+    field(
+        &entry,
+        "autonomous",
+        &(!song.timeline()?.duration.is_finite()).into(),
+    );
+    let songs = js_sys::Array::new();
+    songs.push(&entry);
+    field(&catalog, "songs", &songs);
+    let files = js_sys::Array::new();
+    let patch = js_sys::Object::new();
+    field(&patch, "name", &song.filename.as_str().into());
+    field(&patch, "text", &std::str::from_utf8(&song.bytes)?.into());
+    files.push(&patch);
+    if crate::pd::embedded_assignment_index(song).is_some() {
+        for asset in crate::pd::ASSETS {
+            let file = js_sys::Object::new();
+            field(&file, "name", &asset.name.into());
+            field(&file, "bytes", &js_sys::Uint8Array::from(asset.bytes));
+            files.push(&file);
+        }
+    }
+    for (name, bytes) in &song.assets {
+        let file = js_sys::Object::new();
+        field(&file, "name", &name.as_str().into());
+        field(&file, "bytes", &js_sys::Uint8Array::from(bytes.as_slice()));
+        files.push(&file);
+    }
+    field(&catalog, "files", &files);
+    configure_pd_song_js(id, hash, &catalog);
+    Ok(())
+}
+#[cfg(feature = "pd")]
+fn configure_assigned_pd(song: &crate::portable::AssignedSong) -> anyhow::Result<()> {
+    let hash = ASSIGNED_ID.with(|value| {
+        let next = value.get() + 1;
+        value.set(next);
+        format!("assigned-{next}")
+    });
+    configure_assigned_pd_identity(song, "assigned-pd", &hash)
+}
+#[cfg(all(feature = "pd", feature = "web-network"))]
+pub(crate) fn configure_network_song(index: usize) -> anyhow::Result<()> {
+    if let Some(song) = crate::pd::assigned_file(index) {
+        return configure_assigned_pd_identity(
+            &song,
+            &format!("embedded-pd-{index}"),
+            &crate::session::song_hash(index).unwrap(),
+        );
+    }
+    configure_pd_song(
+        crate::pd::song(index).map_or("", |song| song.id),
+        crate::pd::ASSET_HASH,
+    );
+    Ok(())
 }
 
 /// Audio is created lazily, only after toggle() is called from a user gesture.
@@ -38,6 +148,7 @@ pub struct Player {
     pub volume: u8,
     pub status: String,
     loaded: bool,
+    assigned: Option<String>,
     checked_ms: f64,
     #[cfg(feature = "web-network")]
     network: Option<crate::browser_session::Client>,
@@ -57,6 +168,7 @@ impl Default for Player {
             volume: 40,
             status: String::new(),
             loaded: false,
+            assigned: None,
             checked_ms: 0.,
             #[cfg(feature = "web-network")]
             network: None,
@@ -66,6 +178,43 @@ impl Default for Player {
     }
 }
 impl Player {
+    pub fn play_coin_cue(&mut self) {
+        let data = crate::cue::coin_notes()
+            .into_iter()
+            .flat_map(|n| {
+                [
+                    n.start,
+                    n.duration,
+                    n.channel as f32,
+                    n.key as f32,
+                    n.velocity as f32,
+                    n.program as f32,
+                ]
+            })
+            .collect::<Vec<_>>();
+        play_cue(&js_sys::Float32Array::from(data.as_slice()));
+    }
+    #[cfg(feature = "web-network")]
+    pub fn warm_audio(&mut self) {
+        let error = enable_audio();
+        if !error.is_empty() {
+            self.status = error;
+        }
+    }
+    pub fn meters(&self) -> crate::metering::Levels {
+        let values = read_levels();
+        crate::metering::Levels {
+            rms: [
+                values.get(0).as_f64().unwrap_or(-100.) as f32,
+                values.get(1).as_f64().unwrap_or(-100.) as f32,
+            ],
+            peak: [
+                values.get(2).as_f64().unwrap_or(-100.) as f32,
+                values.get(3).as_f64().unwrap_or(-100.) as f32,
+            ],
+        }
+    }
+
     #[cfg(feature = "web-network")]
     fn request_transport(&mut self, command: crate::session::TransportRequest) {
         if let Some(n) = &self.network {
@@ -195,18 +344,96 @@ impl Player {
         }
     }
     pub fn select(&mut self, index: usize) {
+        self.assigned = None;
+        let index = if crate::portable::playback_song(index).is_some() {
+            index
+        } else {
+            index.min(embedded_songs().len() - 1)
+        };
         #[cfg(feature = "web-network")]
         if self.network.as_ref().is_some_and(|n| n.status().active) {
-            self.selected = index.min(embedded_songs().len() - 1);
+            self.selected = index;
             self.group_selections = [0, 0];
+            self.play_together();
             return;
         }
-        self.selected = index.min(embedded_songs().len() - 1);
+        self.selected = index;
+        #[cfg(feature = "pd")]
+        if let Some(song) = crate::pd::assigned_file(index) {
+            if let Err(error) = self.assign(song) {
+                self.status = error.to_string();
+            }
+            return;
+        }
         self.loaded = false;
         self.prepare();
         self.playing = false;
+        if self.loaded {
+            self.toggle();
+        }
+    }
+    /// Assign and play local .mid/.midi bytes or a standalone .pd patch.
+    /// Browser callers supply sibling abstractions/samples in `song.assets`.
+    pub fn assign(&mut self, song: crate::portable::AssignedSong) -> anyhow::Result<()> {
+        #[cfg(feature = "web-network")]
+        if self
+            .network
+            .as_ref()
+            .is_some_and(|network| network.status().active)
+        {
+            #[cfg(feature = "pd")]
+            {
+                let index=crate::pd::embedded_assignment_index(&song).ok_or_else(||anyhow::anyhow!("Shared assignments must match files embedded in e_midi's puredata/ or midi/ folder"))?;
+                self.selected = index;
+                self.request_transport(crate::session::TransportRequest::Play { index });
+                return Ok(());
+            }
+            #[cfg(not(feature = "pd"))]
+            anyhow::bail!("Enable the pd feature for shared Pd assignments");
+        }
+        let format = song.format()?;
+        let timeline = song.timeline()?;
+        #[cfg(not(feature = "pd"))]
+        anyhow::ensure!(
+            format == crate::portable::SongFormat::Midi,
+            "Enable e_midi's pd feature to play .pd files"
+        );
+        let data = timeline
+            .notes
+            .iter()
+            .flat_map(|note| {
+                [
+                    note.start,
+                    note.duration,
+                    note.channel as f32,
+                    note.key as f32,
+                    note.velocity as f32,
+                    note.program as f32,
+                ]
+            })
+            .collect::<Vec<_>>();
+        load_song(
+            &js_sys::Float32Array::from(data.as_slice()),
+            timeline.duration,
+        );
+        #[cfg(feature = "pd")]
+        if format == crate::portable::SongFormat::PureData {
+            configure_assigned_pd(&song)?;
+        } else {
+            configure_pd_song("", "");
+        }
+        self.assigned = Some(song.filename);
+        self.loaded = true;
+        self.playing = false;
+        self.toggle();
+        Ok(())
     }
     fn prepare(&mut self) {
+        #[cfg(feature = "pd")]
+        configure_pd_song(
+            crate::pd::song(self.selected).map_or("", |song| song.id),
+            crate::pd::catalog().asset_hash,
+        );
         match parse_midi(embedded_songs()[self.selected].bytes) {
             Ok(timeline) => {
                 let mut data = Vec::with_capacity(timeline.notes.len() * 6);
@@ -260,7 +487,7 @@ impl Player {
     /// Poll at most 2.5 times/second; returns whether a UI update is needed.
     pub fn poll(&mut self) -> bool {
         let now = js_sys::Date::now();
-        if now - self.checked_ms < 400. {
+        if now - self.checked_ms < if self.playing { 50. } else { 400. } {
             return false;
         }
         self.checked_ms = now;
@@ -288,8 +515,11 @@ impl Player {
         }
         let state = read_state();
         let playing = state.get(0).as_bool().unwrap_or(false);
-        let status = state.get(1).as_string().unwrap_or_default() + &network_message;
-        let changed = self.playing != playing || self.status != status;
+        let mut status = state.get(1).as_string().unwrap_or_default() + &network_message;
+        if let Some(filename) = &self.assigned {
+            status.push_str(&format!(" · {filename}"));
+        }
+        let changed = playing || self.playing != playing || self.status != status;
         self.playing = playing;
         self.status = status;
         changed

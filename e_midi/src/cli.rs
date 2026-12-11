@@ -47,10 +47,28 @@ pub struct Cli {
     /// Enable IPC event publishing for playback
     #[arg(long)]
     pub ipc: bool,
+
+    /// Stop PCM/Pd playback after this many seconds
+    #[arg(long, global = true, value_parser = positive_seconds)]
+    pub duration: Option<f64>,
+
+    /// Print JSON stereo output meters while PCM/Pd playback runs
+    #[arg(long, global = true)]
+    pub meters: bool,
+
+    /// PCM/Pd output volume (0-100)
+    #[arg(long, global = true, default_value = "40", value_parser = clap::value_parser!(u8).range(0..=100))]
+    pub volume: u8,
+
+    /// Mute PCM/Pd output without stopping its clock
+    #[arg(long, global = true)]
+    pub muted: bool,
 }
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Assign and play a .mid/.midi/.pd file with its relative companion files
+    PlayFile { path: std::path::PathBuf },
     /// List all available songs
     List,
 
@@ -95,6 +113,19 @@ pub enum Commands {
 
 pub fn run_cli() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
+
+    #[cfg(feature = "audio")]
+    if run_audio_cli(&cli)? {
+        return Ok(());
+    }
+    if matches!(cli.command, Some(Commands::PlayFile { .. }))
+        || cli.duration.is_some()
+        || cli.meters
+        || cli.muted
+        || cli.volume != 40
+    {
+        return Err("PCM/Pd playback requires --features audio,pd (or pd-cli); track/tempo, IPC and dynamic-playlist modes use the legacy MIDI CLI".into());
+    }
 
     let mut player = MidiPlayer::new()?; // Apply CLI configuration
     {
@@ -168,6 +199,9 @@ pub fn run_cli() -> Result<(), Box<dyn Error>> {
     }
 
     match cli.command {
+        Some(Commands::PlayFile { .. }) => {
+            unreachable!("File playback is handled before opening a MIDI device")
+        }
         Some(Commands::List) => {
             player.list_songs();
         }
@@ -248,6 +282,136 @@ pub fn run_cli() -> Result<(), Box<dyn Error>> {
     }
 
     Ok(())
+}
+
+fn positive_seconds(value: &str) -> Result<f64, String> {
+    let seconds = value
+        .parse::<f64>()
+        .map_err(|_| "Duration must be a number".to_string())?;
+    if seconds.is_finite() && seconds > 0. {
+        Ok(seconds)
+    } else {
+        Err("Duration must be finite and greater than zero".into())
+    }
+}
+
+#[cfg(feature = "audio")]
+fn run_audio_cli(cli: &Cli) -> Result<bool, Box<dyn Error>> {
+    use crate::portable::{embedded_songs, AssignedSong, SongFormat};
+    use std::time::{Duration, Instant};
+    // Leave the existing MIDI-device TUI, track/tempo and IPC modes intact.
+    if cli.tui || cli.ipc || !cli.add_songs.is_empty() || !cli.scan_directories.is_empty() {
+        return Ok(false);
+    }
+    let songs = embedded_songs();
+    let mut assigned = vec![];
+    match &cli.command {
+        Some(Commands::List) => {
+            for (index, song) in songs.iter().enumerate() {
+                println!(
+                    "{index}: {} [{}] {}",
+                    song.title,
+                    if song.format() == SongFormat::PureData {
+                        "Pd"
+                    } else {
+                        "MIDI"
+                    },
+                    song.filename
+                );
+            }
+            return Ok(true);
+        }
+        Some(Commands::PlayFile { path }) => assigned.push(AssignedSong::from_file(path)?),
+        Some(Commands::Play {
+            song_index,
+            tracks,
+            tempo,
+        }) => {
+            let song = songs
+                .get(*song_index)
+                .ok_or("Invalid song index; use list to see the embedded catalog")?;
+            if tracks.is_some() || tempo.is_some() {
+                if song.format() == SongFormat::PureData {
+                    return Err("Pd CLI playback does not support --tracks or --tempo".into());
+                }
+                return Ok(false);
+            }
+            assigned.push(AssignedSong::new(song.filename, song.source_bytes())?);
+        }
+        Some(Commands::PlayAll) => {
+            for song in songs {
+                assigned.push(AssignedSong::new(song.filename, song.source_bytes())?);
+            }
+        }
+        Some(Commands::PlayRandom) => {
+            use rand::RngExt;
+            let song = &songs[rand::rng().random_range(0..songs.len())];
+            assigned.push(AssignedSong::new(song.filename, song.source_bytes())?);
+        }
+        _ => return Ok(false),
+    }
+    let start = Instant::now();
+    let mut player = crate::audio::Player::default();
+    player.change_volume(cli.volume as i16 - player.volume as i16);
+    if cli.muted {
+        player.mute();
+    }
+    loop {
+        for song in &assigned {
+            loop {
+                println!(
+                    "Playing {} through {}",
+                    song.filename,
+                    if song.format()? == SongFormat::PureData {
+                        "Pure Data"
+                    } else {
+                        "PCM MIDI"
+                    }
+                );
+                player.assign(song.clone())?;
+                let mut report = Instant::now() - Duration::from_secs(1);
+                while !crate::should_shutdown() {
+                    std::thread::sleep(Duration::from_millis(25));
+                    player.poll();
+                    if player.status.starts_with("Audio:") {
+                        player.pause();
+                        return Err(player.status.clone().into());
+                    }
+                    if cli.meters && report.elapsed() >= Duration::from_millis(250) {
+                        let levels = player.meters();
+                        println!(
+                            "EMIDI_AUDIO {}",
+                            serde_json::json!({"filename":song.filename,"playing":player.playing,"position":player.position_seconds(),"volume":player.volume,"muted":player.muted,"rms":levels.rms,"peak":levels.peak,"status":player.status})
+                        );
+                        report = Instant::now();
+                    }
+                    if cli
+                        .duration
+                        .is_some_and(|limit| start.elapsed().as_secs_f64() >= limit)
+                    {
+                        player.pause();
+                        println!("Playback stopped at requested duration");
+                        return Ok(true);
+                    }
+                    if !player.playing {
+                        break;
+                    }
+                }
+                player.pause();
+                if crate::should_shutdown() {
+                    return Ok(true);
+                }
+                if !cli.loop_individual_songs {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(cli.delay_between_songs as u64));
+        }
+        if !cli.loop_playlist {
+            break;
+        }
+    }
+    Ok(true)
 }
 
 pub fn print_help() {

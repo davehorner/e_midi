@@ -32,6 +32,12 @@ jobs:
         run: cargo test --locked -p e_midi --lib --no-default-features --features audio-ipc,zeroconf-discovery -- --test-threads=1
       - name: Check PCM and IPC Clippy
         run: cargo clippy --locked -p e_midi --lib --no-default-features --features audio-ipc -- -D warnings
+      - name: Test optional Pd audio and synchronization
+        run: cargo test --locked -p e_midi --lib --no-default-features --features audio,pd,network -- --test-threads=1
+      - name: Check native Pd CLI
+        run: cargo check --locked -p e_midi --bin e_midi --features pd-cli
+      - name: Check browser Pd library
+        run: cargo check --locked -p e_midi --lib --no-default-features --features web,pd --target wasm32-unknown-unknown
       - name: Check Android AAudio library
         run: cargo check --locked -p e_midi --lib --no-default-features --features network --target aarch64-linux-android
       - name: Check browser network Clippy

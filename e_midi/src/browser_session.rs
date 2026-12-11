@@ -1,8 +1,8 @@
 //! Browser follower for the same e_midi session protocol used over native Zenoh.
 use crate::{
     arrangement::Arrangement,
-    portable::{embedded_songs, parse_midi, Timeline},
-    session::{catalog, hash, Estimate, Packet, TransportRequest},
+    portable::Timeline,
+    session::{catalog, Estimate, Packet, TransportRequest},
 };
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{prelude::*, JsCast};
@@ -14,6 +14,8 @@ extern "C" {
     fn now() -> f64;
     #[wasm_bindgen(js_name=networkAudioReady)]
     fn audio_ready() -> bool;
+    #[wasm_bindgen(js_name=observeNetworkDrift)]
+    fn observe_drift(error_ms: f64);
     #[wasm_bindgen(js_name=stopNetworkAudio)]
     fn stop_audio();
     #[wasm_bindgen(js_name=scheduleNetworkSong)]
@@ -177,11 +179,12 @@ impl State {
                         return Ok(pause(local));
                     };
                     anyhow::ensure!(
-                        index < embedded_songs().len()
-                            && hash(embedded_songs()[index].bytes) == remote,
+                        crate::session::song_hash(index).as_deref() == Some(remote.as_str()),
                         "Song hash mismatch"
                     );
-                    let score = parse_midi(embedded_songs()[index].bytes)?;
+                    #[cfg(feature = "pd")]
+                    super::browser::configure_network_song(index)?;
+                    let score = crate::portable::playback_timeline(index)?;
                     anyhow::ensure!(
                         position_ms.is_finite()
                             && position_ms >= 0.
@@ -301,10 +304,12 @@ impl State {
                     return;
                 }
                 if let Some((_, offset)) = self.estimate.best() {
-                    self.status.drift_ms = Some(
-                        position() * 1000.
-                            - (position_ms + if playing { now() + offset - at } else { 0. }),
-                    );
+                    let age = now() + offset - at;
+                    let drift = position() * 1000. - (position_ms + if playing { age } else { 0. });
+                    self.status.drift_ms = Some(drift);
+                    if playing && (0. ..=1500.).contains(&age) {
+                        observe_drift(drift);
+                    }
                 }
             }
             _ => {}

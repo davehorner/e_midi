@@ -1,0 +1,6 @@
+#N canvas 0 0 500 300 12;
+#X text 20 15 Assignment regression: sibling abstraction and binary WAV required;
+#X obj 20 60 voice;
+#X obj 20 110 dac~;
+#X connect 1 0 2 0;
+#X connect 1 0 2 1;

@@ -1,0 +1,14 @@
+#N canvas 0 0 600 400 12;
+#X text 20 15 Embedded standalone Pd clock / synchronized elapsed DSP time;
+#X obj 20 60 osc~ 330;
+#X obj 180 60 phasor~ 2;
+#X obj 180 100 expr~ \$v1 < 0.3;
+#X obj 20 140 *~;
+#X obj 20 180 *~ 0.2;
+#X obj 20 220 dac~;
+#X connect 1 0 4 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 1;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;
+#X connect 5 0 6 1;
