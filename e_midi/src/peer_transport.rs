@@ -243,7 +243,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let (node, peer) = &peers[0];
-        peer.send(&serde_json::json!({"type":"request","node":node,"host":host_id,"request":42,"command":{"action":"play","index":15}}).to_string()).unwrap();
+        peer.send(&serde_json::json!({"type":"request","node":node,"host":host_id,"request":42,"command":{"action":"play","index": if cfg!(feature = "pd") { 15 } else { 0 }}}).to_string()).unwrap();
         let result = receive_kind(peer, "request_result");
         assert_eq!(result["node"], node.as_str());
         assert_eq!(result["accepted"], true);
@@ -317,7 +317,7 @@ mod tests {
             assert!(Instant::now() < timeout);
             std::thread::sleep(Duration::from_millis(5));
         }
-        peer.send(&serde_json::json!({"type":"request","node":"ble-test","host":host_id,"request":1,"command":{"action":"play","index":15}}).to_string()).unwrap();
+        peer.send(&serde_json::json!({"type":"request","node":"ble-test","host":host_id,"request":1,"command":{"action":"play","index": if cfg!(feature = "pd") { 15 } else { 0 }}}).to_string()).unwrap();
         let result = receive("request_result");
         assert_eq!(result["accepted"], true, "{result}");
         drop(peer);

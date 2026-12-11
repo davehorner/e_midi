@@ -22,7 +22,7 @@ pub struct FollowerTransport {
 mod tests {
     use super::*;
     #[test]
-    fn native_follower_measures_host_clock_and_requests_pd_playback() {
+    fn native_follower_measures_host_clock_and_requests_playback() {
         let host_audio = Arc::new(Mutex::new(crate::audio::Engine::default()));
         let follower_audio = Arc::new(Mutex::new(crate::audio::Engine::default()));
         let mut options = crate::network::Options::host();
@@ -51,7 +51,9 @@ mod tests {
             }
             let state = follower.status();
             if state.ready > 0 && !requested {
-                follower.request(TransportRequest::Play { index: 15 });
+                follower.request(TransportRequest::Play {
+                    index: if cfg!(feature = "pd") { 15 } else { 0 },
+                });
                 requested = true;
             }
             if state.request_message.starts_with("Accepted:") {
