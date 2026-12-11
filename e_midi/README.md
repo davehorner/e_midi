@@ -36,12 +36,11 @@ and `node --test e_midi/tests/browser-audio.test.mjs`.
 
 Embedded MIDI licensing is documented in [midi/README.MIDI.md](midi/README.MIDI.md).
 
-## BLE clock transport (development)
+## BLE clock transport
 
-This section describes unpublished development source. Published `e_midi 0.3.0`
-does not include these BLE APIs, even though this local copy still uses that
-version number. A new release is needed before consumers can remove their
-development override.
+BLE APIs are available starting with `e_midi 0.3.1`; published `0.3.0` does not
+include them. Enable `network` for native transports or `web-network` for the
+browser player. Platform adapters and device-selection UI belong to the host.
 
 Browser `Player::join_ble()` connects to an Android GATT host. BLE carries the
 clock probes, scheduled starts, pause commands, song identities, and drift
