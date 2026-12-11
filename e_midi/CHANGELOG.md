@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Platform-independent BLE host/follower transports with independent client
+  channels, compact clock probes and scheduled playback controls.
+- Browser BLE transport with bounded GATT operations, background clock probes
+  and channel-safe disconnect handling.
+- Native loopback bridge and browser device selection bindings to share an
+  existing Windows BLE link across reloads and multiple browser tabs.
+
+### Fixed
+
+- Preserve active browser BLE channels when a native player disconnects.
+- Isolate slow bridge clients and reject foreign-channel writes.
+- Keep joined browser audio running when its document is hidden.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

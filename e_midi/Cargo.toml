@@ -94,6 +94,10 @@ include = [
   "src/bin/e_midi_demo02.rs",
   "src/bin/e_midi_ipc_player.rs",
   "src/browser.rs",
+  "src/ble_bridge.rs",
+  "src/ble_transport.js",
+  "src/peer_transport.rs",
+  "src/follower_transport.rs",
   "src/browser_audio.js",
   "src/browser_gateway.rs",
   "src/browser_session.rs",
@@ -119,7 +123,8 @@ include = [
   "src/session.rs",
   "src/tui.rs",
   "src/types.rs",
-  "tests/browser-audio.test.mjs"
+  "tests/browser-audio.test.mjs",
+  "tests/ble-transport.test.mjs"
 ]
 
 autobins = false

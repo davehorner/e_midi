@@ -43,7 +43,7 @@ jobs:
       - name: Check browser network Clippy
         run: cargo clippy --locked -p e_midi --lib --no-default-features --features web-network --target wasm32-unknown-unknown -- -D warnings
       - name: Test browser transport and bounded voices
-        run: node --test e_midi/tests/browser-audio.test.mjs
+        run: node --test e_midi/tests/browser-audio.test.mjs e_midi/tests/ble-transport.test.mjs
       - name: Verify packaged native libraries
         run: cargo package --locked --workspace --exclude tidalcycles-rs
 

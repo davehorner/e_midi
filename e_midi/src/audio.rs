@@ -1,5 +1,5 @@
 //! Bounded PCM synthesis for desktop and Android, without a MIDI output device.
-#[cfg(any(test, feature = "network"))]
+#[cfg(test)]
 use crate::portable::parse_midi;
 use crate::portable::{embedded_songs, PlaybackNote, Timeline};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -564,6 +564,40 @@ impl Player {
     pub fn leave_network(&mut self) {
         self.network = None;
     }
+    /// Join a clock session carried by an external message transport, such as BLE.
+    #[cfg(feature = "network")]
+    pub fn join_ble_transport(&mut self) -> crate::follower_transport::FollowerTransport {
+        self.leave_network();
+        {
+            let mut state = self.state.lock().unwrap();
+            state.set_playing(false);
+            state.net_sequence = 0;
+        }
+        self.start_worker();
+        let (handle, transport) =
+            crate::network::Handle::start_external(Arc::downgrade(&self.state));
+        self.network = Some(handle);
+        transport
+    }
+    /// Attach a follower channel carrying clock probes and scheduled commands.
+    #[cfg(feature = "network")]
+    pub fn peer_transport(&self) -> anyhow::Result<crate::peer_transport::PeerTransport> {
+        let network = self
+            .network
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Start a music host first"))?;
+        anyhow::ensure!(network.status().host, "Peer transports require a host");
+        Ok(network.peer_transport())
+    }
+    #[cfg(feature = "network")]
+    pub fn peer_host(&self) -> anyhow::Result<crate::peer_transport::PeerHost> {
+        let network = self
+            .network
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Start a music host first"))?;
+        anyhow::ensure!(network.status().host, "Peer transports require a host");
+        Ok(network.peer_host())
+    }
     #[cfg(feature = "network")]
     pub fn network_status(&self) -> crate::network::Status {
         self.network
@@ -628,6 +662,10 @@ impl Player {
         self.state.lock().unwrap().ipc_status.clone()
     }
     pub fn select(&mut self, index: usize) {
+        #[cfg(feature = "network")]
+        if self.network.as_ref().is_some_and(|n| !n.status().active) {
+            self.network = None;
+        }
         let index = if crate::portable::playback_song(index).is_some() {
             index
         } else {
@@ -661,6 +699,10 @@ impl Player {
     /// Shared assignments reference matching files already embedded in puredata/.
     pub fn assign(&mut self, song: crate::portable::AssignedSong) -> anyhow::Result<()> {
         #[cfg(feature = "network")]
+        if self.network.as_ref().is_some_and(|n| !n.status().active) {
+            self.network = None;
+        }
+        #[cfg(feature = "network")]
         if let Some(network) = &self.network {
             #[cfg(feature = "pd")]
             {
@@ -680,6 +722,10 @@ impl Player {
         self.assign(crate::portable::AssignedSong::from_file(path)?)
     }
     pub fn toggle(&mut self) {
+        #[cfg(feature = "network")]
+        if self.network.as_ref().is_some_and(|n| !n.status().active) {
+            self.network = None;
+        }
         #[cfg(feature = "network")]
         if let Some(n) = &self.network {
             let playing = self.state.lock().unwrap().playing;
@@ -1074,6 +1120,10 @@ impl Engine {
         self.net_ack = None;
         self.net_turn = None;
         self.performance = None;
+    }
+    pub(crate) fn net_disconnect_follower(&mut self) {
+        self.net_cancel();
+        self.set_playing(false);
     }
     pub(crate) fn net_adopt_host(&mut self) -> u64 {
         #[cfg(feature = "pd")]

@@ -1,5 +1,7 @@
 //! Opt-in LAN music sessions: Zenoh transport, clock estimates and scheduled PCM.
-use crate::session::{catalog, hash, Estimate, Packet, TransportRequest};
+#[cfg(test)]
+use crate::session::hash;
+use crate::session::{catalog, Estimate, Packet, TransportRequest};
 use crate::{audio::Engine, portable::embedded_songs};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -75,7 +77,7 @@ pub struct Status {
     #[serde(skip)]
     pub browser_endpoint: String,
 }
-enum Command {
+pub(crate) enum Command {
     Request(TransportRequest),
     Play(usize, bool),
     Pause,
@@ -83,6 +85,8 @@ enum Command {
     Group(u8),
 }
 pub(crate) struct Handle {
+    clock: Arc<Clock>,
+    peer_session: Arc<Mutex<Option<zenoh::Session>>>,
     stop: Arc<AtomicBool>,
     status: Arc<Mutex<Status>>,
     tx: mpsc::SyncSender<Command>,
@@ -97,10 +101,41 @@ impl Drop for Handle {
     }
 }
 impl Handle {
+    pub(crate) fn start_external(
+        engine: Weak<Mutex<Engine>>,
+    ) -> (Self, crate::follower_transport::FollowerTransport) {
+        let clock = Arc::new(Clock::new());
+        let stop = Arc::new(AtomicBool::new(false));
+        let status = Arc::new(Mutex::new(Status {
+            active: true,
+            my_group: 1,
+            message: "Connecting BLE clock".into(),
+            ..Default::default()
+        }));
+        let (tx, rx) = mpsc::sync_channel(16);
+        let (transport, incoming, outgoing) =
+            crate::follower_transport::FollowerTransport::channels(clock.clone(), stop.clone());
+        let handle = Self {
+            clock: clock.clone(),
+            peer_session: Arc::new(Mutex::new(None)),
+            stop: stop.clone(),
+            status: status.clone(),
+            tx,
+            engine: engine.clone(),
+        };
+        std::thread::spawn(move || {
+            crate::follower_transport::run(engine, rx, stop, status, clock, incoming, outgoing)
+        });
+        (handle, transport)
+    }
     pub(crate) fn request(&self, command: TransportRequest) {
         let _ = self.tx.try_send(Command::Request(command));
     }
     pub(crate) fn start(engine: Weak<Mutex<Engine>>, options: Options) -> Self {
+        let clock = Arc::new(Clock::new());
+        let shared_clock = clock.clone();
+        let peer_session = Arc::new(Mutex::new(None));
+        let session_ready = peer_session.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let sequence = if options.host {
             engine
@@ -122,13 +157,23 @@ impl Handle {
         let stopping = stop.clone();
         let audio = engine.clone();
         std::thread::spawn(move || {
-            if let Err(e) = run(audio, options, rx, &stopping, &shared) {
+            if let Err(e) = run(
+                audio,
+                options,
+                rx,
+                &stopping,
+                &shared,
+                &session_ready,
+                &shared_clock,
+            ) {
                 let mut s = shared.lock().unwrap();
                 s.message = format!("Network: {e}");
                 s.active = false;
             }
         });
         Self {
+            clock,
+            peer_session,
             stop,
             status,
             tx,
@@ -137,6 +182,16 @@ impl Handle {
     }
     pub(crate) fn status(&self) -> Status {
         self.status.lock().unwrap().clone()
+    }
+    pub(crate) fn peer_transport(&self) -> crate::peer_transport::PeerTransport {
+        self.peer_host().connect()
+    }
+    pub(crate) fn peer_host(&self) -> crate::peer_transport::PeerHost {
+        crate::peer_transport::PeerHost {
+            session: self.peer_session.clone(),
+            stop: self.stop.clone(),
+            clock: self.clock.clone(),
+        }
     }
     pub(crate) fn play(&self, index: usize) {
         let _ = self.tx.try_send(Command::Play(index, false));
@@ -162,7 +217,7 @@ impl Handle {
     }
 }
 
-struct Clock {
+pub(crate) struct Clock {
     epoch: f64,
     start: Instant,
 }
@@ -177,10 +232,10 @@ impl Clock {
             start: Instant::now(),
         }
     }
-    fn now(&self) -> f64 {
+    pub(crate) fn now(&self) -> f64 {
         self.epoch + self.start.elapsed().as_secs_f64() * 1000.
     }
-    fn deadline(&self, local_ms: f64) -> Instant {
+    pub(crate) fn deadline(&self, local_ms: f64) -> Instant {
         self.start + Duration::from_secs_f64(((local_ms - self.epoch) / 1000.).max(0.))
     }
 }
@@ -199,13 +254,14 @@ fn run(
     commands: mpsc::Receiver<Command>,
     stop: &Arc<AtomicBool>,
     status: &Arc<Mutex<Status>>,
+    peer_session: &Arc<Mutex<Option<zenoh::Session>>>,
+    clock: &Arc<Clock>,
 ) -> anyhow::Result<()> {
     let id = format!(
         "{:x}-{}",
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos(),
         std::process::id()
     );
-    let clock = Clock::new();
     let catalog = catalog();
     let mut config = zenoh::Config::default();
     config
@@ -246,6 +302,7 @@ fn run(
     let session = zenoh::open(config)
         .wait()
         .map_err(|e| anyhow::anyhow!("{e}"))?;
+    *peer_session.lock().unwrap() = Some(session.clone());
     let port = if options.host {
         session
             .info()

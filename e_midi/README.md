@@ -11,7 +11,7 @@ IPC uses iceoryx2 0.10.1 and a new versioned event bus; both peers must upgrade.
 Use `e_midi` directly from a Rust WASM application:
 
 ```toml
-e_midi = { version = "0.3.0", default-features = false, features = ["web"] }
+e_midi = { version = "0.2.0", default-features = false, features = ["web"] }
 ```
 
 `e_midi::portable::embedded_songs()` provides the 15 embedded MIDI files (three
@@ -35,6 +35,44 @@ Validation: `cargo test -p e_midi --lib --no-default-features`,
 and `node --test e_midi/tests/browser-audio.test.mjs`.
 
 Embedded MIDI licensing is documented in [midi/README.MIDI.md](midi/README.MIDI.md).
+
+## BLE clock transport (development)
+
+This section describes unpublished development source. Published `e_midi 0.3.0`
+does not include these BLE APIs, even though this local copy still uses that
+version number. A new release is needed before consumers can remove their
+development override.
+
+Browser `Player::join_ble()` connects to an Android GATT host. BLE carries the
+clock probes, scheduled starts, pause commands, song identities, and drift
+updates; it does not need a LAN clock connection. Songs and companion files stay
+embedded locally. The browser uses the same estimator and audio scheduler as
+LAN sessions. Native hosts expose a reusable `PeerHost` through
+`Player::peer_host()`; call `connect()` for each platform GATT channel. Every
+`PeerTransport` has its own identity, queues, and lifetime, while timestamps come
+from the same audio host monotonic clock. Native followers use
+`Player::join_ble_transport()` with their platform adapter.
+
+Compact probes/replies fit the minimum ATT MTU. Larger session packets are
+framed separately, with bounded queues, identity checks and clock-loss shutdown.
+The v2 adapters multiplex independent channels, including multiple applications
+on one central device. Hosts cap logical clients at 64; actual physical capacity
+depends on the Bluetooth hardware and operating system. Clock probes continue
+independently of browser rendering. Browser logical leave/rejoin reuses the live
+page's GATT session; each leave sends BYE
+for its own channel. Timed-out operations release their cross-tab lock. Native
+applications can expose an existing BLE link with `ble_bridge::BleBridge` and
+explicit trusted website origins. Windows browsers automatically discover these
+loopback links and expose device selection to the embedding UI. Each tab owns a
+separate BLE channel; remote clock probes still travel over BLE. This avoids
+Chrome's stale discovery state after the last BLE tab closes while native holds
+the link. Windows-first, browser-first, reload, last-tab closure and multiple
+browser clients were hardware-tested against an Android host in Visible Dave.
+Public HTTPS loopback permission prompts and Firefox remain untested. The native
+application must stay running to serve shared links. Without a bridge, Web Bluetooth
+requires a supported Chrome/Edge browser on HTTPS or localhost and an explicit
+device-selection gesture. Transport drift estimates do not measure acoustic
+latency between physical speakers.
 
 ## Optional Pure Data playback
 
@@ -75,8 +113,11 @@ embedded bytes directly to the AudioWorklet. The editor receives its embedded
 manifest and asset bytes from the host, without song-file requests. No song
 staging or separate asset binary is needed. Music and editor share one engine.
 
-Version `0.3.0` uses the published `pd-runtime 0.1.0` crate.
-Enable `pd-cli` for native MIDI/Pd CLI playback or `web,pd` for browsers.
+These changes are not yet published as a new e_midi release. The local consuming
+workspace uses the published `pd-runtime 0.1.0` crate without a Pd path override.
+The existing crates.io `0.2.0` release cannot be replaced. This source integration
+is version `0.3.0` and depends on `pd-runtime 0.1.0` from crates.io. Visible Dave
+uses this local e_midi source through its workspace override.
 
 Pd source files live in [`puredata/`](puredata), beside [`midi/`](midi).
 `portable::Song::filename`, `format()`, and `source_bytes()` expose each embedded
@@ -535,9 +576,9 @@ For details and a full index of available sounds, see [README.MIDI.md](midi/READ
 
 ```toml
 # Desktop with e_midi_shared 0.2.0 / iceoryx2 0.10.1 JSON IPC:
-e_midi = { version = "0.3.0", default-features = false, features = ["audio-ipc"] }
+e_midi = { version = "0.2.0", default-features = false, features = ["audio-ipc"] }
 # Android 8+ with AAudio (omit desktop shared-memory IPC):
-# e_midi = { version = "0.3.0", default-features = false, features = ["audio"] }
+# e_midi = { version = "0.2.0", default-features = false, features = ["audio"] }
 ```
 
 `e_midi::audio::Player` provides selection, toggle, mute, volume and poll methods,

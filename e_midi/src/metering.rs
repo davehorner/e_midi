@@ -13,12 +13,14 @@ impl Default for Levels {
     }
 }
 #[derive(Default)]
+#[cfg(any(test, all(feature = "audio", not(target_family = "wasm"))))]
 pub(crate) struct Meter {
     sum: [f64; 2],
     peak: [f32; 2],
     frames: usize,
     pub levels: Levels,
 }
+#[cfg(any(test, all(feature = "audio", not(target_family = "wasm"))))]
 impl Meter {
     pub fn push(&mut self, sample: [f32; 2], rate: f64) {
         for i in 0..2 {
@@ -43,6 +45,7 @@ impl Meter {
             self.frames = 0;
         }
     }
+    #[cfg(all(feature = "audio", not(target_family = "wasm")))]
     pub fn reset(&mut self) {
         *self = Self::default();
     }

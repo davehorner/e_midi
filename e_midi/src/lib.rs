@@ -4,13 +4,19 @@ pub mod arrangement;
 pub mod audio;
 #[cfg(all(feature = "audio-ipc", not(target_family = "wasm")))]
 mod audio_ipc;
+#[cfg(all(feature = "network", not(target_family = "wasm")))]
+pub mod ble_bridge;
 #[cfg(all(feature = "web", target_family = "wasm"))]
 pub mod browser;
+#[cfg(all(feature = "network", not(target_arch = "wasm32")))]
+pub mod follower_transport;
 pub mod metering;
 #[cfg(feature = "native")]
 mod native;
 #[cfg(all(feature = "network", not(target_family = "wasm")))]
 pub mod network;
+#[cfg(all(feature = "network", not(target_family = "wasm")))]
+pub mod peer_transport;
 pub mod portable;
 #[cfg(feature = "native")]
 use native::tui;

@@ -94,6 +94,8 @@ test('bounded playback, pause/resume, volume, and song replacement', async () =>
 
 test('network starts use the shared deadline, filter parts and schedule group gates', async () => {
     let ctx,tick,pauseCallback,started=[];
+    let visibility;
+    globalThis.document={hidden:false,addEventListener(name,fn){if(name==='visibilitychange')visibility=fn;}};
     const gains=[];
     const param=()=>({value:1,events:[],cancelScheduledValues(t){this.events=this.events.filter(e=>e[1]<t);},setValueAtTime(v,t){this.events.push([v,t]);},linearRampToValueAtTime(v,t){this.events.push([v,t]);},exponentialRampToValueAtTime(){},setTargetAtTime(){}});
     const node=()=>({gain:param(),frequency:param(),connect(){},disconnect(){},start(t){started.push(t);},stop(){}});
@@ -120,6 +122,9 @@ test('network starts use the shared deadline, filter parts and schedule group ga
     assert.ok(events.some(([v,t])=>v===0 && Math.abs(t-13)<0.02),'silent at the end of the first turn');
     assert.ok(events.some(([v,t])=>v===1 && Math.abs(t-14.003)<0.02),'audible again at its later group cue');
     ctx.currentTime=12.5;assert.ok(Math.abs(audio.heardPosition()-0.5)<0.02);
+    document.hidden=true;visibility();
+    assert.equal(audio.readState()[0],true,'changing tabs preserves a joined score');
+    assert.equal(ctx.state,'running');
     audio.pauseNetworkAt(audio.networkNow()+500);pauseCallback();assert.equal(audio.readState()[0],false);
     audio.stopNetworkAudio();assert.equal(audio.readState()[2],0);
     started=[];ctx.currentTime=20;
@@ -138,6 +143,7 @@ test('network starts use the shared deadline, filter parts and schedule group ga
     assert.equal(audio.readState()[0],false,'joining a paused host must not start music');
     assert.equal(audio.heardPosition(),2.5);
     assert.equal(audio.readState()[2],0);
+    delete globalThis.document;
 });
 
 test('drift controller rejects spikes, limits slew, converges and expires',async()=>{

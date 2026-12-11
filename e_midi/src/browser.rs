@@ -303,6 +303,38 @@ impl Player {
         if endpoint.is_empty() {
             return;
         }
+        self.join_endpoint(&endpoint);
+    }
+    /// Pair with an Android BLE clock host, without a WebSocket clock channel.
+    #[cfg(feature = "web-network")]
+    pub fn join_ble(&mut self) {
+        self.join_endpoint("ble://music");
+    }
+    #[cfg(feature = "web-network")]
+    pub fn ble_selection_pending(&self) -> bool {
+        crate::browser_session::ble_bridge_selection_pending()
+    }
+    #[cfg(feature = "web-network")]
+    pub fn ble_devices(&self) -> Vec<(String, String)> {
+        serde_json::from_str::<Vec<serde_json::Value>>(
+            &crate::browser_session::ble_bridge_devices_json(),
+        )
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|device| {
+            Some((
+                device["id"].as_str()?.to_string(),
+                device["name"].as_str()?.to_string(),
+            ))
+        })
+        .collect()
+    }
+    #[cfg(feature = "web-network")]
+    pub fn select_ble_device(&mut self, id: &str) {
+        crate::browser_session::select_ble_bridge(id);
+    }
+    #[cfg(feature = "web-network")]
+    fn join_endpoint(&mut self, endpoint: &str) {
         self.leave_network();
         self.network_sequence = 0;
         let error = enable_audio();
@@ -310,7 +342,7 @@ impl Player {
             self.status = error;
             return;
         }
-        match crate::browser_session::Client::connect(&endpoint, self.network_group) {
+        match crate::browser_session::Client::connect(endpoint, self.network_group) {
             Ok(n) => self.network = Some(n),
             Err(_) => {
                 self.status = "Could not open WebSocket; use the native browser join link".into()

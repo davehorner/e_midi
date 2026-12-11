@@ -8,6 +8,18 @@ use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{prelude::*, JsCast};
 use web_sys::{Event, MessageEvent, WebSocket};
 
+#[wasm_bindgen(module = "/src/ble_transport.js")]
+extern "C" {
+    #[wasm_bindgen(catch,js_name=bleSessionSocket)]
+    fn ble_socket() -> Result<WebSocket, JsValue>;
+    #[wasm_bindgen(js_name=bleBridgeDevicesJson)]
+    pub(crate) fn ble_bridge_devices_json() -> String;
+    #[wasm_bindgen(js_name=bleBridgeSelectionPending)]
+    pub(crate) fn ble_bridge_selection_pending() -> bool;
+    #[wasm_bindgen(js_name=selectBleBridge)]
+    pub(crate) fn select_ble_bridge(id: &str);
+}
+
 #[wasm_bindgen(module = "/src/browser_audio.js")]
 extern "C" {
     #[wasm_bindgen(js_name=networkNow)]
@@ -37,6 +49,7 @@ extern "C" {
 }
 #[derive(Clone, Default)]
 pub struct Status {
+    pub transport: String,
     pub catching_up: bool,
     pub request_message: String,
     pub sequence: u64,
@@ -129,7 +142,8 @@ impl State {
                 self.status.ready = self.estimate.ready() && audio_ready();
                 if let Some((rtt, offset)) = self.estimate.best() {
                     self.status.message = format!(
-                        "{} · RTT {rtt:.1} ms",
+                        "{} · {} RTT {rtt:.1} ms",
+                        self.status.transport,
                         if self.status.ready {
                             "Clock ready"
                         } else if !audio_ready() {
@@ -138,7 +152,9 @@ impl State {
                             "Measuring clock"
                         }
                     );
-                    if self.status.ready {
+                    if self.status.ready
+                        && (self.status.transport != "BLE" || !self.announced_ready)
+                    {
                         self.send(&Packet::Ready {
                             node: self.id.clone(),
                             host,
@@ -380,7 +396,12 @@ pub(crate) struct Client {
 }
 impl Client {
     pub(crate) fn connect(endpoint: &str, group: u8) -> Result<Self, JsValue> {
-        let socket = WebSocket::new(endpoint)?;
+        let ble = endpoint == "ble://music";
+        let socket = if ble {
+            ble_socket()?
+        } else {
+            WebSocket::new(endpoint)?
+        };
         let state = Rc::new(RefCell::new(State {
             socket: socket.clone(),
             id: format!("web-{}-{}", js_sys::Date::now(), js_sys::Math::random()),
@@ -392,6 +413,7 @@ impl Client {
             sequence: 0,
             announced_ready: false,
             status: Status {
+                transport: if ble { "BLE" } else { "LAN" }.into(),
                 active: true,
                 my_group: group,
                 message: "Connecting".into(),
@@ -423,11 +445,22 @@ impl Client {
         }) as Box<dyn FnMut(_)>);
         socket.set_onopen(Some(open.as_ref().unchecked_ref()));
         let weak = Rc::downgrade(&state);
-        let error = Closure::wrap(Box::new(move |_: Event| {
+        let error = Closure::wrap(Box::new(move |event: Event| {
             if let Some(s) = weak.upgrade() {
                 let mut s = s.borrow_mut();
                 s.status.ready = false;
-                s.status.message="Connection failed: use a fresh native join link and allow local network access".into();
+                s.status.message = if ble {
+                    format!(
+                        "BLE: {}",
+                        js_sys::Reflect::get(event.as_ref(), &"message".into())
+                            .ok()
+                            .and_then(|v| v.as_string())
+                            .unwrap_or_else(|| "Clock connection failed".into())
+                    )
+                } else {
+                    "Connection failed: use a fresh native join link and allow local network access"
+                        .into()
+                };
             }
         }) as Box<dyn FnMut(_)>);
         socket.set_onerror(Some(error.as_ref().unchecked_ref()));
@@ -437,9 +470,15 @@ impl Client {
                 let mut s = s.borrow_mut();
                 s.status.active = false;
                 s.status.ready = false;
-                if !s.status.message.starts_with("Connection failed:") {
-                    s.status.message =
-                        "Disconnected; copy a fresh native join link, then use Connection…".into();
+                if !s.status.message.starts_with("Connection failed:")
+                    && !s.status.message.starts_with("BLE:")
+                {
+                    s.status.message = if ble {
+                        "BLE clock disconnected; pair again"
+                    } else {
+                        "Disconnected; copy a fresh native join link, then use Connection…"
+                    }
+                    .into();
                 }
                 stop_audio();
             }
@@ -464,6 +503,7 @@ impl Client {
     pub(crate) fn set_group(&self, group: u8) {
         if group < 8 {
             self.state.borrow_mut().status.my_group = group;
+            self.state.borrow_mut().announced_ready = false;
         }
     }
     pub(crate) fn request(&self, command: TransportRequest) {

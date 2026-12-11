@@ -119,6 +119,7 @@ impl Estimate {
         self.samples.len() >= 3 && self.best().is_some_and(|s| s.0 < 200.)
     }
 }
+#[cfg(test)]
 pub(crate) fn hash(bytes: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update(bytes);

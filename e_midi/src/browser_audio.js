@@ -225,7 +225,7 @@ export function enableNetworkAudio() {
     catch (e) { return e.message; }
 }
 function pdReady(){return !!pdPlayer?.ready&&pdPlayer.songId===pdSong&&pdPlayer.assetHash===pdAssetHash;}
-export function networkAudioReady() { return (playbackBackend!=='pd'||pdReady()) && context?.state === 'running' && (typeof document === 'undefined' || !document.hidden); }
+export function networkAudioReady() { return (playbackBackend!=='pd'||pdReady()) && context?.state === 'running'; }
 function outputTime(atMs) {
     const ts=context.getOutputTimestamp?.();
     if (ts?.contextTime > 0 && ts.performanceTime > 0) {
@@ -323,7 +323,8 @@ export function readState() {
     return [playing || requested, message + (duration ? ' ' + clock(position()) + ' / ' + clock(duration) : '')+(pdPlayer?.meters.catchingUp?' · catching up Pd':''), voices.size];
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (playing || requested)) { stop(); message = 'Paused'; }
+    // A joined score must keep its clock and sound when another tab is active.
+    if (document.hidden && !networkMode && (playing || requested)) { stop(); message = 'Paused'; }
 });
 if (typeof addEventListener !== 'undefined') addEventListener('pagehide', () => {
     stop(false); context?.close().catch(() => {});
