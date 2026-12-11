@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/davehorner/e_midi/compare/e_midi-v0.3.0...e_midi-v0.3.1) - 2026-12-11
+
+### Added
+
+- add multi-client BLE clock transport and desktop bridge
+
+### Other
+
+- wait for BLE readiness and always close test channels
+- exercise BLE transport with and without Pd
+
 ### Added
 
 - Platform-independent BLE host/follower transports with independent client
