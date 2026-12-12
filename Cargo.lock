@@ -5256,7 +5256,7 @@ dependencies = [
 
 [[package]]
 name = "tidalcycles-rs"
-version = "0.1.7"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "ctrlc",
