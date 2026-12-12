@@ -116,6 +116,7 @@ include = [
   "src/metering.rs",
   "src/native.rs",
   "src/network.rs",
+  "src/relay.rs",
   "src/pd.rs",
   "src/pd/songs.rs",
   "src/pd/web_assets.rs",
@@ -182,13 +183,13 @@ which = { version = "8.0.7", optional = true }
 
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-pd-runtime = { version = "0.1.0", optional = true, default-features = false, features = ["web"] }
+pd-runtime = { version = "0.1.1", optional = true, default-features = false, features = ["web"] }
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
 web-sys = { version = "0.3", optional = true, features = ["WebSocket", "MessageEvent", "Event", "ErrorEvent"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-pd-runtime = { version = "0.1.0", optional = true, default-features = false, features = ["native"] }
+pd-runtime = { version = "0.1.1", optional = true, default-features = false, features = ["native"] }
 cpal = { version = "0.18.2", optional = true }
 zenoh = { version = "=1.10.2", default-features = false, features = ["transport_tcp", "unstable"], optional = true }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }

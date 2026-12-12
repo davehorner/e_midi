@@ -547,6 +547,14 @@ impl Player {
     }
     #[cfg(feature = "network")]
     pub fn start_network(&mut self, options: crate::network::Options) {
+        if options.host
+            && self
+                .network
+                .as_ref()
+                .is_some_and(|n| n.start_relay(options.clone()))
+        {
+            return;
+        }
         self.leave_network();
         // Guests wait for the host. A new host adopts its current transport.
         if !options.host {

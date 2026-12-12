@@ -35,3 +35,6 @@ mod cue;
 /// Optional Pure Data backend. Enabling this feature does not select it.
 #[cfg(feature = "pd")]
 pub mod pd;
+
+#[cfg(all(feature = "network", not(target_family = "wasm")))]
+mod relay;

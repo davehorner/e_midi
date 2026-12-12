@@ -46,6 +46,8 @@ impl Options {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Status {
     #[serde(default)]
+    pub relay: bool,
+    #[serde(default)]
     pub connection_events: u64,
     #[serde(default)]
     pub remote_endpoint: String,
@@ -85,6 +87,8 @@ pub(crate) enum Command {
     Group(u8),
 }
 pub(crate) struct Handle {
+    external: Option<Arc<crate::relay::Source>>,
+    relay_status: Arc<Mutex<Status>>,
     clock: Arc<Clock>,
     peer_session: Arc<Mutex<Option<zenoh::Session>>>,
     stop: Arc<AtomicBool>,
@@ -115,7 +119,11 @@ impl Handle {
         let (tx, rx) = mpsc::sync_channel(16);
         let (transport, incoming, outgoing) =
             crate::follower_transport::FollowerTransport::channels(clock.clone(), stop.clone());
+        let external = Arc::new(crate::relay::Source::default());
+        let relay = external.clone();
         let handle = Self {
+            external: Some(external),
+            relay_status: Arc::new(Mutex::new(Status::default())),
             clock: clock.clone(),
             peer_session: Arc::new(Mutex::new(None)),
             stop: stop.clone(),
@@ -124,7 +132,15 @@ impl Handle {
             engine: engine.clone(),
         };
         std::thread::spawn(move || {
-            crate::follower_transport::run(engine, rx, stop, status, clock, incoming, outgoing)
+            crate::follower_transport::run(
+                engine,
+                rx,
+                stop,
+                status,
+                clock,
+                crate::follower_transport::Channels { incoming, outgoing },
+                relay,
+            )
         });
         (handle, transport)
     }
@@ -172,6 +188,8 @@ impl Handle {
             }
         });
         Self {
+            external: None,
+            relay_status: Arc::new(Mutex::new(Status::default())),
             clock,
             peer_session,
             stop,
@@ -181,7 +199,49 @@ impl Handle {
         }
     }
     pub(crate) fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
+        let mut s = self.status.lock().unwrap().clone();
+        let relay = self.relay_status.lock().unwrap();
+        if relay.relay {
+            s.relay = true;
+            s.native_port = relay.native_port;
+            s.browser_endpoint = relay.browser_endpoint.clone();
+            s.peers += relay.peers;
+            s.ready += relay.ready;
+            s.connection_events += relay.connection_events;
+            for (count, guests) in s.group_counts.iter_mut().zip(relay.group_counts) {
+                *count += guests;
+            }
+            s.message = format!(
+                "{} - {} LAN peers{}",
+                s.message,
+                relay.peers,
+                if relay.active {
+                    String::new()
+                } else {
+                    format!(" ({})", relay.message)
+                }
+            );
+        }
+        s
+    }
+    pub(crate) fn start_relay(&self, options: Options) -> bool {
+        let Some(source) = &self.external else {
+            return false;
+        };
+        let mut status = self.relay_status.lock().unwrap();
+        if !status.active {
+            status.active = true;
+            status.relay = true;
+            crate::relay::start(
+                source.clone(),
+                self.clock.clone(),
+                self.stop.clone(),
+                self.peer_session.clone(),
+                self.relay_status.clone(),
+                options,
+            );
+        }
+        true
     }
     pub(crate) fn peer_transport(&self) -> crate::peer_transport::PeerTransport {
         self.peer_host().connect()
@@ -239,7 +299,7 @@ impl Clock {
         self.start + Duration::from_secs_f64(((local_ms - self.epoch) / 1000.).max(0.))
     }
 }
-fn send(session: &zenoh::Session, packet: &Packet) -> anyhow::Result<()> {
+pub(crate) fn send(session: &zenoh::Session, packet: &Packet) -> anyhow::Result<()> {
     let bytes = serde_json::to_vec(packet)?;
     session
         .put(TOPIC, bytes)
@@ -715,6 +775,7 @@ fn run(
         }
         peers.retain(|_, (seen, _, _)| seen.elapsed() < Duration::from_secs(5));
         if !options.host && host_id.is_some() && host_seen.elapsed() > Duration::from_secs(5) {
+            audio.lock().unwrap().net_disconnect_follower();
             host_id = None;
             estimate = Estimate::default();
             last_control = 0;
@@ -1046,7 +1107,7 @@ fn run(
 }
 
 #[cfg(feature = "zeroconf-discovery")]
-fn advertise(port: u16, stop: Arc<AtomicBool>, status: Arc<Mutex<Status>>) {
+pub(crate) fn advertise(port: u16, stop: Arc<AtomicBool>, status: Arc<Mutex<Status>>) {
     std::thread::spawn(move || {
         use zeroconf::{prelude::*, MdnsService, ServiceType, TxtRecord};
         let result = (|| -> zeroconf::Result<()> {
@@ -1077,7 +1138,7 @@ fn advertise(port: u16, stop: Arc<AtomicBool>, status: Arc<Mutex<Status>>) {
     });
 }
 #[cfg(not(feature = "zeroconf-discovery"))]
-fn advertise(_: u16, _: Arc<AtomicBool>, _: Arc<Mutex<Status>>) {}
+pub(crate) fn advertise(_: u16, _: Arc<AtomicBool>, _: Arc<Mutex<Status>>) {}
 #[cfg(feature = "zeroconf-discovery")]
 fn discover(stop: &AtomicBool) -> anyhow::Result<String> {
     use zeroconf::{prelude::*, BrowserEvent, MdnsBrowser, ServiceType};

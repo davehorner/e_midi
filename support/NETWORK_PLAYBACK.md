@@ -164,3 +164,18 @@ zeroconf = { path = "vendor/zeroconf" }
 ```
 
 Follow its VENDOR.md for Java/JNI initialization and R8 requirements. Cargo patches do not propagate from published libraries.
+
+## Relaying a BLE clock to LAN
+
+A native participant can join BLE and then call `start_network(Options::host())`.
+It keeps its BLE follower transport and publishes a LAN relay endpoint instead
+of becoming a second playback authority. Other native and browser participants
+join that endpoint normally. Start, pause, and song requests go to the BLE host;
+its accepted commands and clock deadlines flow back to every LAN guest.
+
+`Status.relay` identifies this mode, while `Status.host` remains false. Use
+`native_port` and `browser_endpoint` for pairing. The BLE clock must be ready
+before guests can synchronize. A random TCP port and random WebSocket port are
+used by default. LAN discovery remains optional; QR pairing works without it.
+Leaving the session stops the upstream and downstream links. BLE loss stops
+relay clock replies, and LAN clients pause after their clock timeout.

@@ -3646,18 +3646,18 @@ dependencies = [
 
 [[package]]
 name = "pd-engine-sys"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4275ac00950bef9a164e98cc33a1f1d94487a75196ddcaa323bffe2d2892d09c"
+checksum = "c90b33a46a591cb1a7636c3912f1815c48dd97a6d8cff5218c7b8217e9a3818e"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "pd-runtime"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "976062ff3e3d2b4e2e623e5e2f165bdfb76bdd88357f0f41eaf6b66ccdffb2b8"
+checksum = "41a5f6270b77522358328d4bf3eb8e9c92d03c3e019d401d65d97e3a02621fe4"
 dependencies = [
  "pd-engine-sys",
  "serde",

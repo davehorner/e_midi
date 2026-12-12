@@ -135,15 +135,20 @@ impl Drop for FollowerTransport {
         self.stop.store(true, Ordering::Relaxed);
     }
 }
+pub(crate) struct Channels {
+    pub incoming: mpsc::Receiver<(Packet, f64)>,
+    pub outgoing: mpsc::SyncSender<String>,
+}
 pub(crate) fn run(
     engine: Weak<Mutex<crate::audio::Engine>>,
     commands: mpsc::Receiver<Command>,
     stop: Arc<AtomicBool>,
     status: Arc<Mutex<Status>>,
     clock: Arc<Clock>,
-    incoming: mpsc::Receiver<(Packet, f64)>,
-    outgoing: mpsc::SyncSender<String>,
+    channels: Channels,
+    relay: Arc<crate::relay::Source>,
 ) {
+    let Channels { incoming, outgoing } = channels;
     let send = |packet: Packet| -> anyhow::Result<()> {
         outgoing
             .try_send(serde_json::to_string(&packet)?)
@@ -165,6 +170,7 @@ pub(crate) fn run(
                 break;
             };
             for (packet, received) in incoming.try_iter().take(128) {
+                let observed = packet.clone();
                 match packet {
                     Packet::Announce {
                         host: sender,
@@ -204,6 +210,9 @@ pub(crate) fn run(
                                         "Measuring clock"
                                     }
                                 );
+                            }
+                            if ready {
+                                relay.synced();
                             }
                             if ready && announced_group != Some(group) {
                                 send(Packet::Ready {
@@ -280,6 +289,7 @@ pub(crate) fn run(
                                 )?;
                             }
                         }
+                        relay.observe(&observed, offset);
                         last_control = sequence;
                         let mut s = status.lock().unwrap();
                         s.sequence = sequence;
@@ -296,6 +306,7 @@ pub(crate) fn run(
                         && sequence == last_control
                         && estimate.ready() =>
                     {
+                        relay.observe(&observed, estimate.best().unwrap().1);
                         let (ours, pos, pending) = {
                             let e = audio.lock().unwrap();
                             let (seq, pos) = e.net_position();
@@ -319,7 +330,13 @@ pub(crate) fn run(
                         request: seq,
                         accepted,
                         message,
-                    } if node == id && host.as_ref() == Some(&sender) && seq == request => {
+                    } if node == id && host.as_ref() == Some(&sender) => {
+                        if relay.result(seq, accepted, message.clone()) {
+                            continue;
+                        }
+                        if seq != request {
+                            continue;
+                        }
                         status.lock().unwrap().request_message = format!(
                             "{}: {message}",
                             if accepted {
@@ -330,6 +347,20 @@ pub(crate) fn run(
                         );
                     }
                     _ => {}
+                }
+            }
+            if estimate.ready() {
+                if let Some(host) = &host {
+                    if let Some((node, original, command)) = relay.next_request() {
+                        request += 1;
+                        relay.sent(request, node, original);
+                        send(Packet::Request {
+                            node: id.clone(),
+                            host: host.clone(),
+                            request,
+                            command,
+                        })?;
+                    }
                 }
             }
             for command in commands.try_iter().take(16) {
@@ -414,6 +445,7 @@ pub(crate) fn run(
         }
         Ok(())
     })();
+    relay.disconnected();
     if let Some(host) = host {
         let _ = send(Packet::Leave { node: id, host });
     }

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Relay an existing native BLE clock session to LAN and browser guests without restarting playback.
+- Record structured IPC startup diagnostics and try bounded recovery buses after stale creation failures.
+
 ## [0.3.1](https://github.com/davehorner/e_midi/compare/e_midi-v0.3.0...e_midi-v0.3.1) - 2026-12-11
 
 ### Added

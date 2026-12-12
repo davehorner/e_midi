@@ -606,3 +606,28 @@ by the parent automatically. On Windows the test needs access to system IPC file
 Followers use fresh same-session host progress reports to adjust the musical transport clock without seeking, restarting sustained voices, or changing oscillator pitch. A five-report median (at least three samples) filters isolated timing spikes; errors within 2 ms are left alone. Correction is limited to +/-0.2%, with rate changes limited to 0.1 percentage points per second. Errors above 250 ms are reported but are not automatically sought away.
 
 Correction returns gradually to normal speed after two seconds without usable observations and resets for new transport commands, pauses, or leaving the session. Hosts and ordinary local playback remain at normal speed. Browser correction updates future note timing and group gates while preserving already queued audio; group-gain updates retain short fades. These bounds and simulated clock-skew convergence are tested, but software telemetry does not establish acoustic alignment across physical devices.
+
+## BLE to LAN relay
+
+On a native BLE follower, `Player::start_network(Options::host())` now starts a
+LAN relay without leaving BLE or restarting playback. The original BLE host
+remains the clock and playback authority. LAN and browser guests use the relay's
+TCP / tokenized WebSocket pairing address, receive late-join song snapshots,
+and send playback requests upstream. `network_status().relay` distinguishes a
+relay from an independent host; `host` stays false because this player follows
+BLE. Leaving the session closes both links.
+
+The relay translates upstream deadlines into its own monotonic clock, retains
+song identity and position across pauses, and stops answering clock probes when
+BLE synchronization is lost. Guests pause on clock timeout. Existing catalog,
+content hash, group arrangement, volume and mute behavior still applies. Browser
+guests require the usual trusted origin and browser audio activation.
+
+If local audio IPC reports `PublishSubscribeOpenError(HangsInCreation)`, startup
+now asks iceoryx2 to clean up dead nodes and retries. An unrecoverable incomplete
+service uses the shared `<service>_recovery_v1` through `_recovery_v4` buses, shown in IPC status. This
+never force-deletes a service another process may use. Older IPC clients on the
+original bus need upgrading or must explicitly use the recovery service name;
+this does not affect BLE or LAN playback.
+
+IPC startup writes JSONL diagnostics to the temporary directory (`e_midi-ipc-<pid>-<timestamp>.jsonl`). Set `EMIDI_IPC_DIAGNOSTICS` to choose a file. Reports include open timings/errors, node identity/configuration, visible nodes before cleanup, cleanup counts, PID and timestamps. Capture iceoryx2 trace output too when reproducing a hang; preserve the original resources for investigation.
