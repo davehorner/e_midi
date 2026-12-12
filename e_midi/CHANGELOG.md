@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.4.0](https://github.com/davehorner/e_midi/compare/e_midi-v0.3.1...e_midi-v0.4.0) - 2026-12-12
+
+### Added
+
+- relay native BLE sessions to LAN with bounded IPC recovery
+
 ### Added
 
 - Relay an existing native BLE clock session to LAN and browser guests without restarting playback.
