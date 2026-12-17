@@ -1,4 +1,6 @@
 //! Portable embedded-song timelines, native MIDI playback, and Web Audio.
+#[cfg(all(feature = "network", not(target_family = "wasm")))]
+pub mod acoustic_sync;
 pub mod arrangement;
 #[cfg(all(feature = "audio", not(target_family = "wasm")))]
 pub mod audio;

@@ -87,6 +87,7 @@ include = [
   "puredata/winners-stage-rock-timeline.mid",
   "puredata/winners-stage-rock.pd",
   "puredata/winners-stage-score.txt",
+  "src/acoustic_sync.rs",
   "src/arrangement.rs",
   "src/audio.rs",
   "src/audio_ipc.rs",
