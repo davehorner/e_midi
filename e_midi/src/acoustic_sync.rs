@@ -192,7 +192,7 @@ impl DelayTracker {
 }
 
 /// Default CPAL microphone; processing is platform-dependent. For guaranteed
-/// preset selection, an Android host can supply timestamped UNPROCESSED blocks
+/// preset selection, use android::RawMicrophone on supported Android devices or supply timestamped UNPROCESSED blocks
 /// from AudioRecord/AAudio directly to detect(). No mic data is sent over LAN.
 pub struct Microphone {
     _stream: cpal::Stream,
@@ -332,5 +332,152 @@ mod tests {
         assert!(append_block(&mut a, b(10)));
         assert!(!append_block(&mut a, b(50)));
         assert_eq!(a.samples.len(), 960);
+    }
+}
+
+/// Android AAudio microphone that explicitly requests UNPROCESSED (API 28+).
+/// Open and read on a dedicated worker, never the output callback. An Android
+/// app must first obtain RECORD_AUDIO permission. The preset is a request, not
+/// proof of an unprocessed hardware signal. Use Microphone for a default route.
+#[cfg(all(target_os = "android", target_pointer_width = "64"))]
+pub mod android {
+    use super::CaptureBlock;
+    use std::{ffi::{c_char, c_int, c_void}, ptr, time::{Duration, Instant}};
+
+    const MONOTONIC: c_int = 1;
+    const INPUT: i32 = 1;
+    const PCM_FLOAT: i32 = 2;
+    const UNPROCESSED: i32 = 9;
+
+    #[link(name = "aaudio")]
+    extern "C" {
+        fn AAudio_createStreamBuilder(builder: *mut *mut c_void) -> i32;
+        fn AAudioStreamBuilder_delete(builder: *mut c_void) -> i32;
+        fn AAudioStreamBuilder_setDirection(builder: *mut c_void, direction: i32);
+        fn AAudioStreamBuilder_setFormat(builder: *mut c_void, format: i32);
+        fn AAudioStreamBuilder_setChannelCount(builder: *mut c_void, channels: i32);
+        fn AAudioStreamBuilder_setSampleRate(builder: *mut c_void, rate: i32);
+        fn AAudioStreamBuilder_openStream(builder: *mut c_void, stream: *mut *mut c_void) -> i32;
+        fn AAudioStream_requestStart(stream: *mut c_void) -> i32;
+        fn AAudioStream_requestStop(stream: *mut c_void) -> i32;
+        fn AAudioStream_close(stream: *mut c_void) -> i32;
+        fn AAudioStream_getFormat(stream: *mut c_void) -> i32;
+        fn AAudioStream_getChannelCount(stream: *mut c_void) -> i32;
+        fn AAudioStream_getSampleRate(stream: *mut c_void) -> i32;
+        fn AAudioStream_getFramesRead(stream: *mut c_void) -> i64;
+        fn AAudioStream_read(stream: *mut c_void, data: *mut c_void, frames: i32, timeout_ns: i64) -> i32;
+        fn AAudioStream_getTimestamp(stream: *mut c_void, clock: c_int, position: *mut i64, ns: *mut i64) -> i32;
+    }
+
+    #[link(name = "dl")]
+    extern "C" {
+        fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> c_int;
+    }
+
+    #[repr(C)]
+    struct Timespec {
+        sec: i64,
+        nsec: i64,
+    }
+    extern "C" {
+        fn clock_gettime(clock: c_int, time: *mut Timespec) -> c_int;
+    }
+
+    struct Builder(*mut c_void);
+    impl Drop for Builder {
+        fn drop(&mut self) {
+            unsafe { AAudioStreamBuilder_delete(self.0); }
+        }
+    }
+
+    /// Owns one mono float input stream; drop closes it. No permission request
+    /// or microphone activation occurs until explicitly opened.
+    pub struct RawMicrophone {
+        stream: *mut c_void,
+        sample_rate: u32,
+    }
+
+    impl RawMicrophone {
+        pub fn open() -> anyhow::Result<Self> {
+            unsafe {
+                let mut builder = ptr::null_mut();
+                let result = AAudio_createStreamBuilder(&mut builder);
+                anyhow::ensure!(result == 0 && !builder.is_null(), "AAudio builder: {result}");
+                let builder = Builder(builder);
+                // Resolve API-28 preset setter dynamically so API-26/27 devices
+                // can still load the library and use the default CPAL path.
+                let lib = dlopen(c"libaaudio.so".as_ptr(), 2);
+                anyhow::ensure!(!lib.is_null(), "AAudio unavailable");
+                let symbol = dlsym(lib, c"AAudioStreamBuilder_setInputPreset".as_ptr());
+                if symbol.is_null() {
+                    dlclose(lib);
+                    anyhow::bail!("UNPROCESSED requires Android API 28+");
+                }
+                let set_preset: unsafe extern "C" fn(*mut c_void, i32) = std::mem::transmute(symbol);
+                set_preset(builder.0, UNPROCESSED);
+                dlclose(lib);
+                AAudioStreamBuilder_setDirection(builder.0, INPUT);
+                AAudioStreamBuilder_setFormat(builder.0, PCM_FLOAT);
+                AAudioStreamBuilder_setChannelCount(builder.0, 1);
+                AAudioStreamBuilder_setSampleRate(builder.0, 48_000);
+                let mut stream = ptr::null_mut();
+                let result = AAudioStreamBuilder_openStream(builder.0, &mut stream);
+                anyhow::ensure!(result == 0 && !stream.is_null(), "AAudio open: {result} (check microphone permission)");
+                let rate = AAudioStream_getSampleRate(stream);
+                let mic = Self { stream, sample_rate: rate.max(0) as u32 };
+                anyhow::ensure!(AAudioStream_getFormat(stream) == PCM_FLOAT
+                    && AAudioStream_getChannelCount(stream) == 1
+                    && (16_000..=192_000).contains(&rate), "Unsupported negotiated capture format");
+                let result = AAudioStream_requestStart(stream);
+                anyhow::ensure!(result == 0, "AAudio start: {result}");
+                Ok(mic)
+            }
+        }
+
+        /// Reads up to 480 frames, bounded by 100 ms. Drops blocks without a
+        /// valid hardware timestamp rather than substituting callback time.
+        pub fn read_block(&mut self) -> anyhow::Result<Option<CaptureBlock>> {
+            let mut samples = vec![0f32; 480];
+            unsafe {
+                let count = AAudioStream_read(self.stream, samples.as_mut_ptr().cast(), 480, 100_000_000);
+                anyhow::ensure!(count >= 0 && count <= 480, "AAudio read: {count}");
+                if count == 0 { return Ok(None); }
+                let first = AAudioStream_getFramesRead(self.stream) - i64::from(count);
+                let (mut position, mut ns) = (0, 0);
+                if first < 0 || AAudioStream_getTimestamp(self.stream, MONOTONIC, &mut position, &mut ns) != 0 {
+                    return Ok(None);
+                }
+                let mut now = Timespec { sec: 0, nsec: 0 };
+                let before = Instant::now();
+                if clock_gettime(MONOTONIC, &mut now) != 0 {
+                    return Ok(None);
+                }
+                let after = Instant::now();
+                let anchor = before + after.duration_since(before) / 2;
+                let delta = (ns as i128 - (now.sec as i128 * 1_000_000_000 + now.nsec as i128)) as f64
+                    / 1_000_000_000. + (first as f64 - position as f64) / self.sample_rate as f64;
+                if !(-1. ..=0.02).contains(&delta) { return Ok(None); }
+                let first_frame = if delta >= 0. {
+                    anchor.checked_add(Duration::from_secs_f64(delta))
+                } else {
+                    anchor.checked_sub(Duration::from_secs_f64(-delta))
+                };
+                samples.truncate(count as usize);
+                Ok(first_frame.map(|first_frame| CaptureBlock {
+                    first_frame, sample_rate: self.sample_rate, samples,
+                }))
+            }
+        }
+    }
+
+    impl Drop for RawMicrophone {
+        fn drop(&mut self) {
+            unsafe {
+                AAudioStream_requestStop(self.stream);
+                AAudioStream_close(self.stream);
+            }
+        }
     }
 }
