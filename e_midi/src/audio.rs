@@ -453,7 +453,10 @@ impl Player {
     #[cfg(feature = "network")]
     pub fn schedule_acoustic_probe(&mut self, at: Instant) -> anyhow::Result<()> {
         let lead = at.saturating_duration_since(Instant::now());
-        anyhow::ensure!((Duration::from_millis(50)..=Duration::from_secs(5)).contains(&lead), "Probe needs 50–5000 ms lead time");
+        anyhow::ensure!(
+            (Duration::from_millis(50)..=Duration::from_secs(5)).contains(&lead),
+            "Probe needs 50–5000 ms lead time"
+        );
         {
             let mut state = self.state.lock().unwrap();
             anyhow::ensure!(!state.muted && state.volume > 0., "Output is muted");
@@ -467,23 +470,39 @@ impl Player {
     /// Current session host time in milliseconds, using the existing clock estimate.
     #[cfg(feature = "network")]
     pub fn acoustic_host_now_ms(&self) -> anyhow::Result<f64> {
-        self.network.as_ref().ok_or_else(|| anyhow::anyhow!("No clock session"))?.acoustic_host_now_ms()
+        self.network
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("No clock session"))?
+            .acoustic_host_now_ms()
     }
 
     /// Convert a future host clock timestamp to a local monotonic deadline.
     #[cfg(feature = "network")]
     pub fn acoustic_deadline(&self, host_ms: f64) -> anyhow::Result<Instant> {
-        self.network.as_ref().ok_or_else(|| anyhow::anyhow!("No clock session"))?.acoustic_deadline(host_ms)
+        self.network
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("No clock session"))?
+            .acoustic_deadline(host_ms)
     }
 
     /// Explicitly apply a measured differential output delay (follower minus host).
     /// Never pass a raw one-way microphone arrival time here. Zero clears calibration.
     #[cfg(feature = "network")]
     pub fn set_acoustic_output_delay_ms(&mut self, delay_ms: f64) -> anyhow::Result<()> {
-        anyhow::ensure!((-50. ..=50.).contains(&delay_ms), "Calibration must be within ±50 ms");
+        anyhow::ensure!(
+            (-50. ..=50.).contains(&delay_ms),
+            "Calibration must be within ±50 ms"
+        );
         if delay_ms != 0. {
-            let status = self.network.as_ref().ok_or_else(|| anyhow::anyhow!("No clock session"))?.status();
-            anyhow::ensure!(status.active && !status.host && status.ready > 0, "Requires a synchronized follower");
+            let status = self
+                .network
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("No clock session"))?
+                .status();
+            anyhow::ensure!(
+                status.active && !status.host && status.ready > 0,
+                "Requires a synchronized follower"
+            );
         }
         let mut state = self.state.lock().unwrap();
         state.acoustic_output_delay_ms = delay_ms;
@@ -1138,7 +1157,8 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                             if seconds >= crate::acoustic_sync::PROBE_SECONDS {
                                 engine.acoustic_probe_at = None;
                             } else if !engine.muted {
-                                let click = crate::acoustic_sync::probe_sample(seconds) * engine.volume;
+                                let click =
+                                    crate::acoustic_sync::probe_sample(seconds) * engine.volume;
                                 sample = (sample + click).clamp(-1., 1.);
                                 for channel in &mut engine.stereo {
                                     *channel = (*channel + click).clamp(-1., 1.);
@@ -1264,7 +1284,8 @@ impl Engine {
     pub(crate) fn net_observe_drift(&mut self, sequence: u64, error_ms: f64, host_playing: bool) {
         if sequence == self.net_sequence && self.playing && host_playing && self.scheduled.is_none()
         {
-            self.drift_slew.observe(error_ms - self.acoustic_output_delay_ms);
+            self.drift_slew
+                .observe(error_ms - self.acoustic_output_delay_ms);
         } else {
             self.drift_slew.reset();
         }
