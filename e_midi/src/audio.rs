@@ -67,6 +67,10 @@ pub(crate) struct Engine {
     #[cfg(feature = "network")]
     drift_slew: crate::session::DriftSlew,
     #[cfg(feature = "network")]
+    acoustic_probe_at: Option<Instant>,
+    #[cfg(feature = "network")]
+    acoustic_output_delay_ms: f64,
+    #[cfg(feature = "network")]
     net_ack: Option<(u64, f64)>,
     #[cfg(feature = "network")]
     net_last_frame: Option<Instant>,
@@ -112,6 +116,10 @@ impl Default for Engine {
             net_sequence: 0,
             #[cfg(feature = "network")]
             drift_slew: Default::default(),
+            #[cfg(feature = "network")]
+            acoustic_probe_at: None,
+            #[cfg(feature = "network")]
+            acoustic_output_delay_ms: 0.,
             #[cfg(feature = "network")]
             net_ack: None,
             #[cfg(feature = "network")]
@@ -441,6 +449,47 @@ impl Default for Player {
     }
 }
 impl Player {
+    /// Schedule an audible calibration chirp on the existing output stream.
+    #[cfg(feature = "network")]
+    pub fn schedule_acoustic_probe(&mut self, at: Instant) -> anyhow::Result<()> {
+        let lead = at.saturating_duration_since(Instant::now());
+        anyhow::ensure!((Duration::from_millis(50)..=Duration::from_secs(5)).contains(&lead), "Probe needs 50–5000 ms lead time");
+        {
+            let mut state = self.state.lock().unwrap();
+            anyhow::ensure!(!state.muted && state.volume > 0., "Output is muted");
+            anyhow::ensure!(state.acoustic_probe_at.is_none(), "Probe already scheduled");
+            state.acoustic_probe_at = Some(at);
+        }
+        self.start_worker();
+        Ok(())
+    }
+
+    /// Current session host time in milliseconds, using the existing clock estimate.
+    #[cfg(feature = "network")]
+    pub fn acoustic_host_now_ms(&self) -> anyhow::Result<f64> {
+        self.network.as_ref().ok_or_else(|| anyhow::anyhow!("No clock session"))?.acoustic_host_now_ms()
+    }
+
+    /// Convert a future host clock timestamp to a local monotonic deadline.
+    #[cfg(feature = "network")]
+    pub fn acoustic_deadline(&self, host_ms: f64) -> anyhow::Result<Instant> {
+        self.network.as_ref().ok_or_else(|| anyhow::anyhow!("No clock session"))?.acoustic_deadline(host_ms)
+    }
+
+    /// Explicitly apply a measured differential output delay (follower minus host).
+    /// Never pass a raw one-way microphone arrival time here. Zero clears calibration.
+    #[cfg(feature = "network")]
+    pub fn set_acoustic_output_delay_ms(&mut self, delay_ms: f64) -> anyhow::Result<()> {
+        anyhow::ensure!((-50. ..=50.).contains(&delay_ms), "Calibration must be within ±50 ms");
+        if delay_ms != 0. {
+            let status = self.network.as_ref().ok_or_else(|| anyhow::anyhow!("No clock session"))?.status();
+            anyhow::ensure!(status.active && !status.host && status.ready > 0, "Requires a synchronized follower");
+        }
+        let mut state = self.state.lock().unwrap();
+        state.acoustic_output_delay_ms = delay_ms;
+        state.drift_slew.reset();
+        Ok(())
+    }
     pub fn meters(&self) -> crate::metering::Levels {
         let s = self.state.lock().unwrap();
         if (s.playing || s.cue.is_some()) && !s.muted {
@@ -563,6 +612,10 @@ impl Player {
     #[cfg(feature = "network")]
     pub fn leave_network(&mut self) {
         self.network = None;
+        let mut state = self.state.lock().unwrap();
+        state.acoustic_output_delay_ms = 0.;
+        state.acoustic_probe_at = None;
+        state.drift_slew.reset();
     }
     /// Join a clock session carried by an external message transport, such as BLE.
     #[cfg(feature = "network")]
@@ -1054,6 +1107,8 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device.build_output_stream(
         *config,
         move |data: &mut [T], info| {
+            #[cfg(feature = "network")]
+            let callback_at = Instant::now();
             // Patch loading and UI commands must never block the device's
             // realtime callback. Emit silence while the host swaps a score.
             let Ok(mut engine) = state.try_lock() else {
@@ -1068,7 +1123,7 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                     .checked_duration_since(ts.callback)
                     .filter(|d| *d <= Duration::from_millis(500))
                     .unwrap_or_default();
-                Instant::now() + latency
+                callback_at + latency
             };
             #[cfg(not(feature = "network"))]
             let _ = info;
@@ -1076,7 +1131,22 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 #[cfg(feature = "network")]
                 let sample = {
                     let at = start + Duration::from_secs_f64(index as f64 / engine.rate);
-                    engine.render_at(at)
+                    let mut sample = engine.render_at(at);
+                    if let Some(probe_at) = engine.acoustic_probe_at {
+                        if let Some(age) = at.checked_duration_since(probe_at) {
+                            let seconds = age.as_secs_f64();
+                            if seconds >= crate::acoustic_sync::PROBE_SECONDS {
+                                engine.acoustic_probe_at = None;
+                            } else if !engine.muted {
+                                let click = crate::acoustic_sync::probe_sample(seconds) * engine.volume;
+                                sample = (sample + click).clamp(-1., 1.);
+                                for channel in &mut engine.stereo {
+                                    *channel = (*channel + click).clamp(-1., 1.);
+                                }
+                            }
+                        }
+                    }
+                    sample
                 };
                 #[cfg(not(feature = "network"))]
                 let sample = {
@@ -1112,6 +1182,8 @@ fn stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
 #[cfg(feature = "network")]
 impl Engine {
     pub(crate) fn net_cancel(&mut self) {
+        self.acoustic_output_delay_ms = 0.;
+        self.acoustic_probe_at = None;
         self.drift_slew.reset();
         if self.scheduled.as_ref().is_some_and(|s| !s.pause) {
             self.set_playing(false);
@@ -1126,6 +1198,8 @@ impl Engine {
         self.set_playing(false);
     }
     pub(crate) fn net_adopt_host(&mut self) -> u64 {
+        self.acoustic_output_delay_ms = 0.;
+        self.acoustic_probe_at = None;
         #[cfg(feature = "pd")]
         if let Some(index) = self
             .assigned
@@ -1190,7 +1264,7 @@ impl Engine {
     pub(crate) fn net_observe_drift(&mut self, sequence: u64, error_ms: f64, host_playing: bool) {
         if sequence == self.net_sequence && self.playing && host_playing && self.scheduled.is_none()
         {
-            self.drift_slew.observe(error_ms);
+            self.drift_slew.observe(error_ms - self.acoustic_output_delay_ms);
         } else {
             self.drift_slew.reset();
         }
