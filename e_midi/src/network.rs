@@ -183,9 +183,13 @@ impl Handle {
     pub(crate) fn acoustic_host_now_ms(&self) -> anyhow::Result<f64> {
         let status = self.status();
         anyhow::ensure!(status.active, "No active clock session");
-        let offset = if status.host { 0. } else {
+        let offset = if status.host {
+            0.
+        } else {
             anyhow::ensure!(status.ready > 0, "Clock not ready");
-            status.offset_ms.ok_or_else(|| anyhow::anyhow!("No clock offset"))?
+            status
+                .offset_ms
+                .ok_or_else(|| anyhow::anyhow!("No clock offset"))?
         };
         anyhow::ensure!(offset.is_finite(), "Invalid clock offset");
         Ok(self.clock.now() + offset)
@@ -193,12 +197,19 @@ impl Handle {
     pub(crate) fn acoustic_deadline(&self, host_ms: f64) -> anyhow::Result<Instant> {
         let status = self.status();
         anyhow::ensure!(status.active, "No active clock session");
-        let offset = if status.host { 0. } else {
+        let offset = if status.host {
+            0.
+        } else {
             anyhow::ensure!(status.ready > 0, "Clock not ready");
-            status.offset_ms.ok_or_else(|| anyhow::anyhow!("No clock offset"))?
+            status
+                .offset_ms
+                .ok_or_else(|| anyhow::anyhow!("No clock offset"))?
         };
         let local = host_ms - offset;
-        anyhow::ensure!((0. ..=5000.).contains(&(local - self.clock.now())), "Probe deadline must be within the next five seconds");
+        anyhow::ensure!(
+            (0. ..=5000.).contains(&(local - self.clock.now())),
+            "Probe deadline must be within the next five seconds"
+        );
         Ok(self.clock.deadline(local))
     }
     pub(crate) fn status(&self) -> Status {
