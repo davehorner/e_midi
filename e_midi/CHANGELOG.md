@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/davehorner/e_midi/compare/e_midi-v0.4.0...e_midi-v0.5.0) - 2026-12-20
+
+### Other
+
+- Format BLE clock expiry check for release validation
+- Recover stale BLE clocks and release failed browser links for reconnect
+- Keep web-network warning-free under strict WASM Clippy
+- Share session time and application cues with compatible readiness and independent checkpoints
+
 ## [0.4.0](https://github.com/davehorner/e_midi/compare/e_midi-v0.3.1...e_midi-v0.4.0) - 2026-12-12
 
 ### Added
