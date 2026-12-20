@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.1](https://github.com/davehorner/e_midi/compare/e_midi-v0.5.0...e_midi-v0.5.1) - 2026-12-20
+
+### Added
+
+- Forward bounded viewer input from native and browser followers to the host, discarding duplicates and expiring stale events independently of playback requests.
+
 ## [0.5.0](https://github.com/davehorner/e_midi/compare/e_midi-v0.4.0...e_midi-v0.5.0) - 2026-12-20
 
 ### Other
