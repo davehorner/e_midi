@@ -1,5 +1,50 @@
 # e_midi - Interactive MIDI Player
 
+## Session clock and application selections (develop)
+
+With `network` or browser `web-network`, poll `player.session_clock()` for host time,
+offset and round trip in milliseconds. It returns `None` until synchronized.
+Native callers can convert a future host time to an Instant with
+`player.session_deadline(host_ms)` for deadlines up to five seconds ahead.
+
+A native host calls `player.publish_application(schema, value, lead_ms)?`.
+Host and guests poll `player.take_application()` for a due selection. This is a
+single retained value per session. New selections supersede pending ones and
+the host repeats the latest revision once a second for recovery. Ignore unknown
+schema IDs. Use a separate mechanism for triggers that must all fire.
+
+After the selection becomes due, the host can attach a compact checkpoint with
+`player.publish_snapshot(cue.revision, data)`. The payload is a Base64 string of
+at most 3000 bytes. A false result means the selection changed, is still pending,
+or the payload or session is invalid. Guests call `player.take_snapshot()` after
+`take_application()` and use the returned sample time in host milliseconds
+to advance running timelines. Paused positions stay fixed. Newer samples replace
+older ones, including while a BLE adapter is busy. Hosts can publish changed
+samples at the network loop cadence (about 10 ms). Pace updates for the link.
+For scheduling, the host clock reports the highest RTT estimate among its ready
+peers and zero when none are ready. A guest reports its own RTT to the host.
+
+For native control events, use the current network status's `live` handle.
+A host calls `live.publish(revision, data)` from its interaction handler. A
+guest calls `live.listen(revision, callback)` to consume matching snapshots
+on the session thread. The callback receives encoded data and estimated age
+in host milliseconds. Return false for ordinary checkpoints. Keep handlers
+short and avoid calls back into the session. Send a redundant event suffix
+because the unsent slot is replaceable. `control_delivery_ms` reports the
+largest active peer p90 from at most 32 recent deliveries per peer. Samples
+expire after 30 seconds. Live updates and retained checkpoints have independent
+pending slots. A busy link can coalesce updates within either slot.
+
+Refresh `live.acknowledge(Some(token))` while prepared, at least once a second.
+Pass `None` to withdraw. The host reports `application_ready` when all participating
+ready peers agree. A relay includes its downstream participants and, once the
+local app calls `acknowledge`, its own vote. Browser joins follow selections
+without voting by default. Use `join_application_session(endpoint)` and
+`acknowledge_application(token)` to vote once browser audio is ready.
+
+Session IDs advertise support for application cues and feedback. Older hosts
+receive the original audio readiness fields. Legacy clients do not vote.
+
 ## Synchronized LAN playback
 
 Version 0.2.0 adds optional `network`, `zeroconf-discovery`, and `web-network` features for native and browser participants, late-join catch-up, alternating bars, score parts and group/unison arrangements. See [network setup and limitations](https://github.com/davehorner/e_midi/blob/master/support/NETWORK_PLAYBACK.md).

@@ -116,6 +116,7 @@ include = [
   "src/metering.rs",
   "src/native.rs",
   "src/network.rs",
+  "src/network/live_controls.rs",
   "src/relay.rs",
   "src/pd.rs",
   "src/pd/songs.rs",

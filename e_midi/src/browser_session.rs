@@ -71,10 +71,13 @@ struct State {
     host: Option<String>,
     catalog: String,
     estimate: Estimate,
+    selection: crate::session::Selection,
     last_ping: f64,
     last_seen: f64,
     sequence: u64,
     announced_ready: bool,
+    last_ready_ms: f64,
+    acknowledgement: Option<(u32, f64)>,
     status: Status,
     score: Option<Timeline>,
     plan: Option<Arrangement>,
@@ -89,7 +92,27 @@ impl State {
             }
         }
     }
+    fn report_ready(&mut self, current: f64) {
+        if !self.status.ready {
+            return;
+        }
+        let (Some(host), Some((rtt, offset))) = (&self.host, self.estimate.best()) else {
+            return;
+        };
+        self.send(&Packet::ready(
+            self.id.clone(),
+            host.clone(),
+            self.status.my_group,
+            rtt,
+            offset,
+            None,
+            self.acknowledgement.map(|(token, _)| token),
+        ));
+        self.announced_ready = true;
+        self.last_ready_ms = current;
+    }
     fn leave(&mut self) {
+        self.acknowledgement = None;
         if let Some(host) = &self.host {
             self.send(&Packet::Leave {
                 node: self.id.clone(),
@@ -101,6 +124,19 @@ impl State {
     fn receive(&mut self, packet: Packet) {
         let received = now();
         match packet {
+            Packet::Application {
+                host,
+                cue,
+                live,
+                snapshot,
+            } if self.host.as_ref() == Some(&host) && self.estimate.ready() => {
+                self.selection.accept(
+                    cue,
+                    snapshot,
+                    received + self.estimate.best().unwrap().1,
+                    live,
+                );
+            }
             Packet::RequestResult {
                 node,
                 host,
@@ -146,23 +182,18 @@ impl State {
                         self.status.transport,
                         if self.status.ready {
                             "Clock ready"
-                        } else if !audio_ready() {
-                            "Tap Join groups to enable audio"
+                        } else if self.estimate.ready() {
+                            "Clock ready · following views only"
                         } else {
                             "Measuring clock"
                         }
                     );
                     if self.status.ready
-                        && (self.status.transport != "BLE" || !self.announced_ready)
+                        && (self.status.transport != "BLE"
+                            || !self.announced_ready
+                            || received - self.last_ready_ms >= 2000.)
                     {
-                        self.send(&Packet::Ready {
-                            node: self.id.clone(),
-                            host,
-                            rtt,
-                            offset,
-                            group: self.status.my_group,
-                        });
-                        self.announced_ready = true;
+                        self.report_ready(received);
                     }
                 }
             }
@@ -334,6 +365,13 @@ impl State {
     fn poll(&mut self) {
         self.status.catching_up = start_pending();
         let current = now();
+        if self
+            .acknowledgement
+            .is_some_and(|(_, at)| current - at >= 2000.)
+        {
+            self.acknowledgement = None;
+            self.report_ready(current);
+        }
         if !audio_ready() {
             self.status.ready = false;
             if self.announced_ready {
@@ -344,6 +382,7 @@ impl State {
             self.leave();
             self.host = None;
             self.estimate = Estimate::default();
+            self.selection = Default::default();
             self.sequence = 0;
             self.status.ready = false;
             stop_audio();
@@ -395,7 +434,7 @@ pub(crate) struct Client {
     _close: Closure<dyn FnMut(Event)>,
 }
 impl Client {
-    pub(crate) fn connect(endpoint: &str, group: u8) -> Result<Self, JsValue> {
+    pub(crate) fn connect(endpoint: &str, group: u8, participate: bool) -> Result<Self, JsValue> {
         let ble = endpoint == "ble://music";
         let socket = if ble {
             ble_socket()?
@@ -404,14 +443,22 @@ impl Client {
         };
         let state = Rc::new(RefCell::new(State {
             socket: socket.clone(),
-            id: format!("web-{}-{}", js_sys::Date::now(), js_sys::Math::random()),
+            id: format!(
+                "{}-web-{}-{}",
+                if participate { "app1" } else { "view1" },
+                js_sys::Date::now(),
+                js_sys::Math::random()
+            ),
             host: None,
             catalog: catalog(),
             estimate: Estimate::default(),
+            selection: Default::default(),
             last_ping: 0.,
             last_seen: now(),
             sequence: 0,
             announced_ready: false,
+            last_ready_ms: 0.,
+            acknowledgement: None,
             status: Status {
                 transport: if ble { "BLE" } else { "LAN" }.into(),
                 active: true,
@@ -496,6 +543,38 @@ impl Client {
         let mut s = self.state.borrow_mut();
         s.poll();
         s.status.clone()
+    }
+    pub(crate) fn acknowledge(&self, token: Option<u32>) {
+        let mut s = self.state.borrow_mut();
+        if !crate::session::participates(&s.id) || !s.status.ready {
+            return;
+        }
+        let current = now();
+        let changed = s.acknowledgement.map(|(id, _)| id) != token;
+        s.acknowledgement = token.map(|id| (id, current));
+        if changed {
+            s.report_ready(current);
+        }
+    }
+    pub(crate) fn session_clock(&self) -> Option<crate::session::SessionClock> {
+        let s = self.state.borrow();
+        if !s.status.active {
+            return None;
+        }
+        s.estimate.sample(now())
+    }
+    pub(crate) fn take_snapshot(
+        &self,
+    ) -> Option<(
+        crate::session::ApplicationCue,
+        crate::session::ApplicationSnapshot,
+    )> {
+        self.session_clock()?;
+        self.state.borrow_mut().selection.take_snapshot()
+    }
+    pub(crate) fn take_due(&self) -> Option<crate::session::ApplicationCue> {
+        let now = self.session_clock()?.host_ms;
+        self.state.borrow_mut().selection.take_due(now)
     }
     pub(crate) fn status(&self) -> Status {
         self.state.borrow().status.clone()

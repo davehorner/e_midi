@@ -19,7 +19,60 @@ pub struct PeerHost {
 }
 impl PeerHost {
     pub fn connect(&self) -> PeerTransport {
-        PeerTransport::start(self.session.clone(), self.stop.clone(), self.clock.clone())
+        PeerTransport::start(
+            self.session.clone(),
+            self.stop.clone(),
+            self.clock.clone(),
+            false,
+        )
+    }
+    /// Adapter answers compact clock probes and only needs discovery before binding.
+    pub fn connect_with_local_clock_replies(&self) -> PeerTransport {
+        PeerTransport::start(
+            self.session.clone(),
+            self.stop.clone(),
+            self.clock.clone(),
+            true,
+        )
+    }
+}
+
+// Never coalesce a checkpoint with a live control. Alternate when a slow
+// adapter has both pending so neither stream can starve the other.
+#[derive(Default)]
+struct PendingApplication {
+    revision: u64,
+    checkpoint: Option<String>,
+    control: Option<String>,
+    prefer_control: bool,
+}
+impl PendingApplication {
+    fn replace(&mut self, revision: u64, live: bool, text: Option<String>) {
+        if revision < self.revision {
+            return;
+        }
+        if revision != self.revision {
+            *self = Self {
+                revision,
+                ..Self::default()
+            };
+        }
+        if text.is_some() {
+            if live {
+                self.control = text;
+            } else {
+                self.checkpoint = text;
+            }
+        }
+    }
+    fn take(&mut self) -> Option<String> {
+        if self.prefer_control && self.control.is_some() || self.checkpoint.is_none() {
+            self.prefer_control = false;
+            self.control.take()
+        } else {
+            self.prefer_control = true;
+            self.checkpoint.take()
+        }
     }
 }
 
@@ -28,6 +81,7 @@ pub struct PeerTransport {
     identity: Mutex<Option<(String, String)>>,
     tx: mpsc::SyncSender<String>,
     rx: mpsc::Receiver<String>,
+    snapshot: Arc<Mutex<PendingApplication>>,
     stop: Arc<AtomicBool>,
 }
 impl PeerTransport {
@@ -35,9 +89,12 @@ impl PeerTransport {
         session: Arc<Mutex<Option<zenoh::Session>>>,
         parent: Arc<AtomicBool>,
         clock: Arc<crate::network::Clock>,
+        local_clock_replies: bool,
     ) -> Self {
         let (tx, input) = mpsc::sync_channel::<String>(32);
         let (output, rx) = mpsc::sync_channel(64);
+        let snapshot = Arc::new(Mutex::new(PendingApplication::default()));
+        let replaceable = snapshot.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         std::thread::spawn(move || {
@@ -69,6 +126,7 @@ impl PeerTransport {
                 return;
             };
             let mut identity: Option<(String, String)> = None;
+            let mut last_progress = None::<Instant>;
             'connected: while !stopped.load(Ordering::Relaxed) && !parent.load(Ordering::Relaxed) {
                 for text in input.try_iter().take(32) {
                     let Ok(packet) = serde_json::from_str::<Packet>(&text) else {
@@ -92,7 +150,44 @@ impl PeerTransport {
                     let Ok(packet) = serde_json::from_str::<Packet>(&text) else {
                         continue;
                     };
-                    if host_packet(&packet, identity.as_ref()) && output.try_send(text).is_err() {
+                    if !host_packet(&packet, identity.as_ref()) {
+                        continue;
+                    }
+                    if local_clock_replies {
+                        // Filter before the bounded queue. A slow writer can otherwise
+                        // disconnect while sending a fragmented application snapshot.
+                        match &packet {
+                            Packet::Pong { .. } => continue,
+                            Packet::Announce { .. } if identity.is_some() => continue,
+                            Packet::Progress { .. } => {
+                                if last_progress
+                                    .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+                                {
+                                    continue;
+                                }
+                                last_progress = Some(Instant::now());
+                            }
+                            _ => {}
+                        }
+                    }
+                    // A slow GATT link needs only the newest complete state. Never
+                    // discard fragments of the packet already in the adapter.
+                    if let Packet::Application {
+                        cue,
+                        live,
+                        snapshot,
+                        ..
+                    } = &packet
+                    {
+                        let mut slot = replaceable.lock().unwrap();
+                        if snapshot.is_some() {
+                            slot.replace(cue.revision, *live, Some(text));
+                            continue;
+                        }
+                        slot.replace(cue.revision, false, None);
+                    }
+                    if let Err(err) = output.try_send(text) {
+                        log::warn!("Peer output closed: {err}");
                         break 'connected;
                     }
                 }
@@ -107,6 +202,7 @@ impl PeerTransport {
         Self {
             tx,
             rx,
+            snapshot,
             stop,
             clock,
             identity: Mutex::new(None),
@@ -151,9 +247,42 @@ impl PeerTransport {
             t0: 0.,
         })?)
     }
+    /// Expand a compact BLE readiness report using only the bound peer identity.
+    pub fn report_ready(
+        &self,
+        rtt: f64,
+        offset: f64,
+        group: u8,
+        delivery_ms: Option<f64>,
+        application_ready: Option<u32>,
+    ) -> anyhow::Result<()> {
+        let (node, host) = self
+            .identity
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Peer identity is not established"))?;
+        self.send(&serde_json::to_string(&Packet::ready(
+            node,
+            host,
+            group,
+            rtt,
+            offset,
+            delivery_ms,
+            application_ready,
+        ))?)
+    }
     /// Nonblocking; adapters must preserve packet order and handle disconnects.
     pub fn try_receive(&self) -> Result<String, mpsc::TryRecvError> {
-        self.rx.try_recv()
+        match self.rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => self
+                .snapshot
+                .lock()
+                .unwrap()
+                .take()
+                .ok_or(mpsc::TryRecvError::Empty),
+            result => result,
+        }
     }
 }
 impl Drop for PeerTransport {
@@ -182,6 +311,9 @@ fn host_packet(packet: &Packet, id: Option<&(String, String)>) -> bool {
         Packet::Control { target, host, .. } => {
             id.is_some_and(|(n, h)| h == host && target.as_ref().is_none_or(|t| t == n))
         }
+        Packet::Application { host, .. } => {
+            id.is_some_and(|(node, h)| h == host && crate::session::follows_views(node))
+        }
         Packet::Progress { host, .. } => id.is_some_and(|(_, h)| h == host),
         _ => false,
     }
@@ -204,6 +336,36 @@ mod tests {
         }
     }
     #[test]
+    fn local_clock_adapter_survives_undrained_heartbeats() {
+        let engine = Arc::new(Mutex::new(crate::audio::Engine::default()));
+        let mut options = crate::network::Options::host();
+        options.advertise = false;
+        let host = crate::network::Handle::start(Arc::downgrade(&engine), options);
+        let peer = host.peer_host().connect_with_local_clock_replies();
+        let id = receive_kind(&peer, "announce")["host"].clone();
+        peer.send(
+            &serde_json::json!({"type":"ping","node":"compact","host":id,"t0":1.}).to_string(),
+        )
+        .unwrap();
+        // Keep the adapter busy for more replies than its outbound capacity.
+        for _ in 0..80 {
+            peer.clock_heartbeat().unwrap();
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        peer.send(&serde_json::json!({"type":"ready","node":"compact","host":id,"rtt":1.,"offset":0.,"group":1}).to_string()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while host.status().ready == 0 {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        while let Ok(text) = peer.try_receive() {
+            assert_ne!(
+                serde_json::from_str::<serde_json::Value>(&text).unwrap()["type"],
+                "pong"
+            );
+        }
+    }
+    #[test]
     fn many_peer_channels_keep_clocks_and_requests_isolated_when_one_leaves() {
         let engine = Arc::new(Mutex::new(crate::audio::Engine::default()));
         let mut options = crate::network::Options::host();
@@ -211,7 +373,7 @@ mod tests {
         let host = crate::network::Handle::start(Arc::downgrade(&engine), options);
         let factory = host.peer_host();
         let mut peers: Vec<_> = (0..8)
-            .map(|i| (format!("ble-client-{i}"), factory.connect()))
+            .map(|i| (format!("app1-ble-client-{i}"), factory.connect()))
             .collect();
         let host_id = receive_kind(&peers[0].1, "announce")["host"]
             .as_str()
@@ -226,13 +388,21 @@ mod tests {
             let pong = receive_kind(peer, "pong");
             assert_eq!(pong["node"], node.as_str());
             assert_eq!(pong["t0"].as_f64(), Some(index as f64));
-            peer.send(&serde_json::json!({"type":"ready","node":node,"host":host_id,"rtt":1.,"offset":0.,"group":1}).to_string()).unwrap();
+            peer.send(&serde_json::json!({"type":"ready","node":node,"host":host_id,"rtt":(80.-index as f64*10.),"offset":0.,"group":1}).to_string()).unwrap();
         }
         let deadline = Instant::now() + Duration::from_secs(3);
         while host.status().ready != 8 {
             assert!(Instant::now() < deadline, "{:?}", host.status());
             std::thread::sleep(Duration::from_millis(5));
         }
+        assert_eq!(host.session_clock().unwrap().rtt_ms, 80.);
+        // Peers 1..7 prepared the next transition, but peer 0 hasn't.
+        for (_, peer) in &peers[1..] {
+            peer.report_ready(70., 0., 1, None, Some(42)).unwrap();
+            peer.clock_heartbeat().unwrap();
+            receive_kind(peer, "pong");
+        }
+        assert_eq!(host.status().application_ready, None);
         drop(peers.remove(0));
         let deadline = Instant::now() + Duration::from_secs(3);
         while host.status().ready != 7 {
@@ -242,6 +412,8 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+        assert_eq!(host.session_clock().unwrap().rtt_ms, 70.);
+        assert_eq!(host.status().application_ready, Some(42));
         let (node, peer) = &peers[0];
         peer.send(&serde_json::json!({"type":"request","node":node,"host":host_id,"request":42,"command":{"action":"play","index": if cfg!(feature = "pd") { 15 } else { 0 }}}).to_string()).unwrap();
         let result = receive_kind(peer, "request_result");
@@ -323,4 +495,20 @@ mod tests {
         drop(peer);
         drop(host);
     }
+}
+
+#[test]
+fn pending_controls_and_checkpoints_get_independent_turns() {
+    let mut p = PendingApplication::default();
+    for i in 0..4 {
+        p.replace(1, true, Some("control".into()));
+        p.replace(1, false, Some("checkpoint".into()));
+        assert_eq!(
+            p.take().as_deref(),
+            Some(if i % 2 == 0 { "checkpoint" } else { "control" })
+        );
+    }
+    p.replace(2, false, None);
+    p.replace(1, true, Some("stale".into()));
+    assert!(p.take().is_none());
 }

@@ -28,7 +28,7 @@ mod browser_gateway;
 #[cfg(all(feature = "web-network", target_family = "wasm"))]
 mod browser_session;
 #[cfg(any(feature = "network", feature = "web-network"))]
-mod session;
+pub mod session;
 
 #[cfg(any(feature = "audio", all(feature = "web", target_family = "wasm")))]
 mod cue;

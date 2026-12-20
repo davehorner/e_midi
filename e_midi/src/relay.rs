@@ -20,12 +20,47 @@ struct State {
     control: Option<Packet>,
     progress: Option<Packet>,
     enabled: bool,
+    // One report per downstream member. None means still preparing.
+    feedback: HashMap<String, (Instant, Option<u32>, Option<f64>)>,
     overflowed: bool,
     events: VecDeque<Packet>,
     requests: VecDeque<(String, u64, TransportRequest)>,
     pending: HashMap<u64, (String, u64, Instant)>,
 }
 impl Source {
+    fn report(&self, node: &str, token: Option<u32>, delivery: Option<f64>) {
+        if crate::session::participates(node) {
+            self.0.lock().unwrap().feedback.insert(
+                node.to_owned(),
+                (
+                    Instant::now(),
+                    token,
+                    delivery.filter(|ms| (0.0..=1000.).contains(ms)),
+                ),
+            );
+        }
+    }
+    pub fn feedback(
+        &self,
+        mut voting: bool,
+        mut token: Option<u32>,
+        mut delivery: Option<f64>,
+    ) -> (Option<u32>, Option<f64>) {
+        let s = self.0.lock().unwrap();
+        for (at, ack, ms) in s.feedback.values() {
+            // A transport-only bridge forwards downstream consensus.
+            if at.elapsed() >= Duration::from_secs(3) || (voting && token != *ack) {
+                token = None;
+            } else {
+                token = *ack;
+            }
+            voting = true;
+            if let Some(ms) = ms {
+                delivery = Some(delivery.unwrap_or_default().max(*ms));
+            }
+        }
+        (token, delivery)
+    }
     pub fn synced(&self) {
         self.0.lock().unwrap().synced = Some(Instant::now());
     }
@@ -36,6 +71,12 @@ impl Source {
         let mut s = self.0.lock().unwrap();
         let mut p = packet.clone();
         match &mut p {
+            Packet::Application { cue, snapshot, .. } => {
+                cue.at -= offset;
+                if let Some(s) = snapshot {
+                    s.at -= offset;
+                }
+            }
             Packet::Control { at, .. } | Packet::Progress { at, .. } => *at -= offset,
             _ => return,
         }
@@ -70,6 +111,7 @@ impl Source {
                     return;
                 }
             }
+            Packet::Application { .. } => {}
             Packet::Progress { at, sequence, .. } => {
                 if !matches!(&s.control,Some(Packet::Control{at:start,sequence:current,..}) if sequence==current && at>=start)
                 {
@@ -147,6 +189,7 @@ fn snapshot(s: &State, at: f64) -> Option<Packet> {
 fn rehost(p: &mut Packet, id: &str) {
     match p {
         Packet::Control { host, .. }
+        | Packet::Application { host, .. }
         | Packet::Progress { host, .. }
         | Packet::RequestResult { host, .. } => *host = id.into(),
         _ => {}
@@ -172,7 +215,11 @@ pub(crate) fn start(
             &services_stop,
         );
         services_stop.store(true, Ordering::Relaxed);
-        source.0.lock().unwrap().enabled = false;
+        {
+            let mut state = source.0.lock().unwrap();
+            state.enabled = false;
+            state.feedback.clear();
+        }
         *session.lock().unwrap() = None;
         let mut s = status.lock().unwrap();
         s.active = false;
@@ -234,7 +281,7 @@ fn run(
     if options.advertise {
         crate::network::advertise(port, services_stop.clone(), status.clone());
     }
-    let id = format!("ble-relay-{}-{}", std::process::id(), clock.now());
+    let id = format!("app1-ble-relay-{}-{}", std::process::id(), clock.now());
     let (tx, rx) = std::sync::mpsc::sync_channel(256);
     let arrival = clock.clone();
     let _sub = session
@@ -309,6 +356,8 @@ fn run(
                     node,
                     host,
                     rtt,
+                    delivery_ms,
+                    application_ready,
                     offset,
                     group,
                 } if ready
@@ -319,6 +368,7 @@ fn run(
                     && offset.is_finite() =>
                 {
                     if let Some(peer) = peers.get_mut(&node) {
+                        source.report(&node, application_ready, delivery_ms);
                         let initial = !peer.1;
                         peer.1 = true;
                         peer.2 = group;
@@ -362,6 +412,7 @@ fn run(
                 Packet::Leave { node, host } if host == id => {
                     peers.remove(&node);
                     let mut s = source.0.lock().unwrap();
+                    s.feedback.remove(&node);
                     s.requests.retain(|r| r.0 != node);
                     s.pending.retain(|_, r| r.0 != node);
                 }
@@ -398,6 +449,12 @@ fn run(
             }
         }
         peers.retain(|_, p| p.0.elapsed() < Duration::from_secs(5));
+        source
+            .0
+            .lock()
+            .unwrap()
+            .feedback
+            .retain(|node, _| peers.contains_key(node));
         {
             let mut s = status.lock().unwrap();
             s.peers = peers.len();
@@ -530,6 +587,15 @@ mod tests {
             ))),
         );
         wait(&|| lan.status().ready > 0);
+        lan.status().live.acknowledge(Some(42));
+        wait(&|| root.status().application_ready == Some(42));
+        relay.status().live.acknowledge(None);
+        wait(&|| root.status().application_ready.is_none());
+        relay.status().live.acknowledge(Some(42));
+        lan.status().live.acknowledge(Some(42));
+        wait(&|| root.status().application_ready == Some(42));
+        lan.status().live.acknowledge(None);
+        wait(&|| root.status().application_ready.is_none());
         wait(&|| lan_audio.lock().unwrap().net_running());
         let root_pos = root_audio.lock().unwrap().net_position().1;
         let lan_pos = lan_audio.lock().unwrap().net_position().1;
@@ -592,6 +658,8 @@ mod tests {
                 Packet::Ready {
                     node: node.clone(),
                     host: host.clone(),
+                    delivery_ms: None,
+                    application_ready: None,
                     rtt: 1.,
                     offset: 0.,
                     group: 1,
@@ -651,6 +719,8 @@ mod tests {
             Packet::Ready {
                 node: "late".into(),
                 host: host.clone(),
+                delivery_ms: None,
+                application_ready: None,
                 rtt: 1.,
                 offset: 0.,
                 group: 1,

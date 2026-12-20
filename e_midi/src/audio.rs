@@ -607,6 +607,51 @@ impl Player {
         Ok(network.peer_host())
     }
     #[cfg(feature = "network")]
+    pub fn session_clock(&self) -> Option<crate::session::SessionClock> {
+        self.network.as_ref()?.session_clock()
+    }
+    /// Map a host timestamp up to five seconds ahead onto the native monotonic clock.
+    #[cfg(feature = "network")]
+    pub fn session_deadline(&self, host_ms: f64) -> Option<std::time::Instant> {
+        self.network.as_ref()?.session_deadline(host_ms)
+    }
+    /// Schedule and retain the host's latest application selection.
+    #[cfg(feature = "network")]
+    pub fn publish_application(
+        &self,
+        schema: u32,
+        value: u32,
+        lead_ms: u32,
+    ) -> anyhow::Result<crate::session::ApplicationCue> {
+        self.network
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("No session"))?
+            .publish(schema, value, lead_ms)
+    }
+    #[cfg(feature = "network")]
+    pub fn current_application(&self) -> Option<crate::session::ApplicationCue> {
+        self.network.as_ref()?.current_application()
+    }
+    #[cfg(feature = "network")]
+    pub fn publish_snapshot(&self, revision: u64, data: String) -> bool {
+        self.network
+            .as_ref()
+            .is_some_and(|n| n.snapshot(revision, data))
+    }
+    #[cfg(feature = "network")]
+    pub fn take_snapshot(
+        &self,
+    ) -> Option<(
+        crate::session::ApplicationCue,
+        crate::session::ApplicationSnapshot,
+    )> {
+        self.network.as_ref()?.take_snapshot()
+    }
+    #[cfg(feature = "network")]
+    pub fn take_application(&self) -> Option<crate::session::ApplicationCue> {
+        self.network.as_ref()?.take_due()
+    }
+    #[cfg(feature = "network")]
     pub fn network_status(&self) -> crate::network::Status {
         self.network
             .as_ref()

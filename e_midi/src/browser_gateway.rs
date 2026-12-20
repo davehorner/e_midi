@@ -124,10 +124,20 @@ fn client(
         })
         .wait()
         .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let mut identity = None;
+    let mut identity: Option<(String, String)> = None;
     let result = (|| -> anyhow::Result<()> {
         while !stop.load(Ordering::Relaxed) {
             for bytes in rx.try_iter().take(32) {
+                if !identity
+                    .as_ref()
+                    .is_some_and(|(node, _)| crate::session::follows_views(node))
+                    && matches!(
+                        serde_json::from_slice::<Packet>(&bytes),
+                        Ok(Packet::Application { .. })
+                    )
+                {
+                    continue;
+                }
                 ws.send(Message::Text(String::from_utf8(bytes)?.into()))?;
             }
             match ws.read() {
@@ -220,6 +230,8 @@ mod tests {
             serde_json::to_string(&Packet::Ready {
                 node: "browser-test".into(),
                 host: "host-test".into(),
+                delivery_ms: None,
+                application_ready: None,
                 rtt: 1.,
                 offset: 0.,
                 group: 1,

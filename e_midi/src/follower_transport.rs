@@ -28,6 +28,10 @@ mod tests {
         let mut options = crate::network::Options::host();
         options.advertise = false;
         let host = crate::network::Handle::start(Arc::downgrade(&host_audio), options);
+        // Publish before binding: the retained selection must reach a late BLE guest.
+        let selection = host.publish(1, 5, 100).unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(host.snapshot(selection.revision, "late".into()));
         let peer = host.peer_transport();
         let (follower, transport) =
             crate::network::Handle::start_external(Arc::downgrade(&follower_audio));
@@ -50,7 +54,10 @@ mod tests {
                 peer.send(&text).unwrap();
             }
             let state = follower.status();
-            if state.ready > 0 && !requested {
+            if state.ready > 0 && !requested && follower.take_due() == Some(selection) {
+                assert_eq!(state.sequence, 0);
+                assert_eq!(follower.take_snapshot().unwrap().1.data, "late");
+                assert!(follower.publish(1, 6, 100).is_err());
                 follower.request(TransportRequest::Play {
                     index: if cfg!(feature = "pd") { 15 } else { 0 },
                 });
@@ -74,6 +81,28 @@ mod tests {
             ready_packets, 1,
             "Repeated readiness packets must not congest a low-bandwidth clock link"
         );
+        // No new Pong is delivered while the application prepares or cancels.
+        for token in [Some(42u32), None] {
+            follower.status().live.acknowledge(token);
+            let deadline = Instant::now() + Duration::from_millis(400);
+            loop {
+                if let Ok(text) = transport.try_receive() {
+                    if let Packet::Ready {
+                        application_ready, ..
+                    } = serde_json::from_str(&text).unwrap()
+                    {
+                        assert_eq!(application_ready, token);
+                        break;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "readiness waited for another clock probe"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert!(follower.take_due().is_none());
         drop(transport);
         let deadline = Instant::now() + Duration::from_secs(1);
         while follower.status().active {
@@ -117,6 +146,7 @@ impl FollowerTransport {
                 Packet::Announce { .. }
                     | Packet::Pong { .. }
                     | Packet::Control { .. }
+                    | Packet::Application { .. }
                     | Packet::Progress { .. }
                     | Packet::RequestResult { .. }
             ),
@@ -154,7 +184,7 @@ pub(crate) fn run(
             .try_send(serde_json::to_string(&packet)?)
             .map_err(|e| anyhow::anyhow!("BLE output queue: {e}"))
     };
-    let id = format!("ble-native-{}-{}", std::process::id(), clock.now());
+    let id = format!("app1-ble-native-{}-{}", std::process::id(), clock.now());
     let mut host: Option<String> = None;
     let mut estimate = Estimate::default();
     let mut group = 1u8;
@@ -164,6 +194,8 @@ pub(crate) fn run(
     let mut request = 0;
     let mut report = Instant::now();
     let mut announced_group = None;
+    let mut last_ready = Instant::now();
+    let mut last_ack = None;
     let result = (|| -> anyhow::Result<()> {
         while !stop.load(Ordering::Relaxed) {
             let Some(audio) = engine.upgrade() else {
@@ -184,6 +216,24 @@ pub(crate) fn run(
                             host = Some(sender);
                             last_clock = Instant::now();
                         }
+                    }
+                    Packet::Application {
+                        host: sender,
+                        cue,
+                        live,
+                        snapshot,
+                    } if host.as_ref() == Some(&sender) && estimate.ready() => {
+                        let offset = estimate.best().unwrap().1;
+                        let mut s = status.lock().unwrap();
+                        let now = clock.now() + offset;
+                        if !s
+                            .live
+                            .receive(s.selection.latest, cue, snapshot.as_ref(), now)
+                        {
+                            s.selection.accept(cue, snapshot, now, live);
+                        }
+                        drop(s);
+                        relay.observe(&observed, offset);
                     }
                     Packet::Pong {
                         node,
@@ -213,16 +263,6 @@ pub(crate) fn run(
                             }
                             if ready {
                                 relay.synced();
-                            }
-                            if ready && announced_group != Some(group) {
-                                send(Packet::Ready {
-                                    node: id.clone(),
-                                    host: sender,
-                                    rtt,
-                                    offset,
-                                    group,
-                                })?;
-                                announced_group = Some(group);
                             }
                         }
                     }
@@ -351,6 +391,31 @@ pub(crate) fn run(
             }
             if estimate.ready() {
                 if let Some(host) = &host {
+                    // Readiness is local state. Don't wait for the next 500 ms clock probe.
+                    let live = status.lock().unwrap().live.clone();
+                    let (application_ready, delivery_ms) = relay.feedback(
+                        live.votes_locally(),
+                        live.acknowledged(),
+                        live.delivery_ms(),
+                    );
+                    if announced_group != Some(group)
+                        || last_ack != application_ready
+                        || last_ready.elapsed() >= Duration::from_secs(2)
+                    {
+                        let (rtt, offset) = estimate.best().unwrap();
+                        send(Packet::ready(
+                            id.clone(),
+                            host.clone(),
+                            group,
+                            rtt,
+                            offset,
+                            delivery_ms,
+                            application_ready,
+                        ))?;
+                        last_ack = application_ready;
+                        last_ready = Instant::now();
+                        announced_group = Some(group);
+                    }
                     if let Some((node, original, command)) = relay.next_request() {
                         request += 1;
                         relay.sent(request, node, original);

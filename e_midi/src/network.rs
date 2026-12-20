@@ -43,8 +43,19 @@ impl Options {
         }
     }
 }
+mod live_controls;
+pub use live_controls::LiveControls;
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Status {
+    #[serde(skip)]
+    pub(crate) selection: crate::session::Selection,
+    #[serde(skip)]
+    pub live: LiveControls,
+    #[serde(default)]
+    pub control_delivery_ms: Option<f64>,
+    /// Common transition acknowledged by all currently ready peers.
+    #[serde(default)]
+    pub application_ready: Option<u32>,
     #[serde(default)]
     pub relay: bool,
     #[serde(default)]
@@ -198,6 +209,90 @@ impl Handle {
             engine,
         }
     }
+    pub(crate) fn session_clock(&self) -> Option<crate::session::SessionClock> {
+        let s = self.status.lock().unwrap();
+        if !s.active || (!s.host && s.ready == 0) {
+            return None;
+        }
+        let offset_ms = if s.host { 0. } else { s.offset_ms? };
+        if !offset_ms.is_finite() {
+            return None;
+        }
+        Some(crate::session::SessionClock {
+            host_ms: self.clock.now() + offset_ms,
+            offset_ms,
+            rtt_ms: s.rtt_ms.unwrap_or_default(),
+        })
+    }
+    pub(crate) fn session_deadline(&self, host_ms: f64) -> Option<Instant> {
+        let local = host_ms - self.session_clock()?.offset_ms;
+        (0. ..=5000.)
+            .contains(&(local - self.clock.now()))
+            .then(|| self.clock.deadline(local))
+    }
+    pub(crate) fn publish(
+        &self,
+        schema: u32,
+        value: u32,
+        lead_ms: u32,
+    ) -> anyhow::Result<crate::session::ApplicationCue> {
+        let mut s = self.status.lock().unwrap();
+        anyhow::ensure!(s.active && s.host, "Only a session host can publish");
+        anyhow::ensure!(lead_ms <= 5000, "Lead time exceeds five seconds");
+        let now = self.clock.now();
+        let cue = crate::session::ApplicationCue {
+            schema,
+            value,
+            at: now.floor() + f64::from(lead_ms),
+            revision: s.selection.latest.map_or(1, |c| c.revision + 1),
+        };
+        s.selection.observe(cue, now);
+        Ok(cue)
+    }
+    pub(crate) fn current_application(&self) -> Option<crate::session::ApplicationCue> {
+        self.status.lock().unwrap().selection.latest
+    }
+    pub(crate) fn snapshot(&self, revision: u64, data: String) -> bool {
+        if data.len() > 3000
+            || !data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+/=_-".contains(&b))
+        {
+            return false;
+        }
+        let mut s = self.status.lock().unwrap();
+        if !s.host || !s.active {
+            return false;
+        }
+        let Some(cue) = s.selection.latest else {
+            return false;
+        };
+        if cue.revision != revision {
+            return false;
+        }
+        let at = self.clock.now();
+        if at < cue.at {
+            return false;
+        }
+        s.selection.snapshot = Some(crate::session::ApplicationSnapshot { at, data });
+        true
+    }
+    pub(crate) fn take_snapshot(
+        &self,
+    ) -> Option<(
+        crate::session::ApplicationCue,
+        crate::session::ApplicationSnapshot,
+    )> {
+        let mut s = self.status.lock().unwrap();
+        if s.host || !s.active || s.ready == 0 {
+            return None;
+        }
+        s.selection.take_snapshot()
+    }
+    pub(crate) fn take_due(&self) -> Option<crate::session::ApplicationCue> {
+        let now = self.session_clock()?.host_ms;
+        self.status.lock().unwrap().selection.take_due(now)
+    }
     pub(crate) fn status(&self) -> Status {
         let mut s = self.status.lock().unwrap().clone();
         let relay = self.relay_status.lock().unwrap();
@@ -318,7 +413,7 @@ fn run(
     clock: &Arc<Clock>,
 ) -> anyhow::Result<()> {
     let id = format!(
-        "{:x}-{}",
+        "app1-{:x}-{}",
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos(),
         std::process::id()
     );
@@ -451,6 +546,15 @@ fn run(
     let mut performance: Option<crate::arrangement::Arrangement> = None;
     let mut sequence = status.lock().unwrap().sequence;
     let mut last_control = 0;
+    // Keep one current RTT per ready peer. The last reporter may be the
+    // fastest participant in a mixed LAN / BLE session.
+    let mut peer_rtt = HashMap::<String, f64>::new();
+    let mut peer_delivery = HashMap::<String, f64>::new();
+    let mut acknowledgements = HashMap::<String, (u32, Instant)>::new();
+    let mut sent_snapshot = None;
+    let mut sent_revision = 0;
+    let mut last_selection = Instant::now();
+    let mut last_application_ack = None;
     let mut last_tick = Instant::now() - Duration::from_secs(2);
     let mut last_report = Instant::now();
     let mut last_bar = None;
@@ -466,6 +570,21 @@ fn run(
         for packet in rx.try_iter().take(256) {
             let received = clock.now();
             match packet {
+                Packet::Application {
+                    host,
+                    cue,
+                    live,
+                    snapshot,
+                } if !options.host && host_id.as_ref() == Some(&host) && estimate.ready() => {
+                    let mut s = status.lock().unwrap();
+                    let now = clock.now() + estimate.best().unwrap().1;
+                    let handled = s
+                        .live
+                        .receive(s.selection.latest, cue, snapshot.as_ref(), now);
+                    if !handled {
+                        s.selection.accept(cue, snapshot, now, live);
+                    }
+                }
                 Packet::RequestResult {
                     node,
                     host,
@@ -546,6 +665,9 @@ fn run(
                 }
                 Packet::Leave { node, host } if options.host && host == id => {
                     peers.remove(&node);
+                    peer_rtt.remove(&node);
+                    peer_delivery.remove(&node);
+                    acknowledgements.remove(&node);
                 }
                 Packet::Announce {
                     host,
@@ -610,16 +732,21 @@ fn run(
                             offset
                         );
                         drop(s);
+                        // Refresh on a clock reply even if a previous datagram was lost.
                         if estimate.ready() {
+                            let live = status.lock().unwrap().live.clone();
+                            last_application_ack = live.acknowledged();
                             send(
                                 &session,
-                                &Packet::Ready {
-                                    node: id.clone(),
+                                &Packet::ready(
+                                    id.clone(),
                                     host,
+                                    group,
                                     rtt,
                                     offset,
-                                    group,
-                                },
+                                    live.delivery_ms(),
+                                    last_application_ack,
+                                ),
                             )?;
                         }
                     }
@@ -628,11 +755,13 @@ fn run(
                     node,
                     host,
                     rtt,
+                    delivery_ms,
+                    application_ready,
                     offset,
                     group,
                 } if options.host
                     && host == id
-                    && rtt.is_finite()
+                    && (0.0..=500.0).contains(&rtt)
                     && offset.is_finite()
                     && group < 8 =>
                 {
@@ -643,12 +772,22 @@ fn run(
                     if newly_ready {
                         joining.insert(node.clone());
                     }
+                    if let Some(ms) = delivery_ms.filter(|ms| (0.0..=1000.).contains(ms)) {
+                        peer_delivery.insert(node.clone(), ms);
+                    } else {
+                        peer_delivery.remove(&node);
+                    }
+                    peer_rtt.insert(node.clone(), rtt);
+                    if let Some(token) = application_ready {
+                        acknowledgements.insert(node.clone(), (token, Instant::now()));
+                    } else {
+                        acknowledgements.remove(&node);
+                    }
                     peers.insert(node, (Instant::now(), true, group));
                     let mut s = status.lock().unwrap();
                     if newly_ready {
                         s.connection_events += 1;
                     }
-                    s.rtt_ms = Some(rtt);
                     s.offset_ms = Some(offset);
                 }
                 Packet::Control {
@@ -780,12 +919,28 @@ fn run(
             estimate = Estimate::default();
             last_control = 0;
             let mut s = status.lock().unwrap();
+            s.selection = Default::default();
             s.ready = 0;
             s.peers = 0;
             s.message = "Host disconnected; waiting for clock exchange".into();
         }
         if options.host {
             let mut s = status.lock().unwrap();
+            peer_rtt.retain(|node, _| peers.contains_key(node));
+            acknowledgements.retain(|node, (_, at)| {
+                peers.contains_key(node) && at.elapsed() < Duration::from_secs(3)
+            });
+            let mut ready_nodes = peers
+                .iter()
+                .filter(|(node, (_, ready, _))| *ready && crate::session::participates(node))
+                .map(|(node, _)| acknowledgements.get(node).map(|(id, _)| *id));
+            s.application_ready = ready_nodes
+                .next()
+                .flatten()
+                .filter(|id| ready_nodes.all(|v| v == Some(*id)));
+            peer_delivery.retain(|node, _| peers.contains_key(node));
+            s.control_delivery_ms = peer_delivery.values().copied().reduce(f64::max);
+            s.rtt_ms = peer_rtt.values().copied().reduce(f64::max);
             s.peers = peers.len();
             s.ready = peers.values().filter(|(_, r, _)| *r).count();
             s.group_counts = [0; 8];
@@ -1061,6 +1216,74 @@ fn run(
                 }
             }
         }
+        if options.host {
+            // Repeat the latest revision for packet loss and late joiners, even at rest.
+            let state = status.lock().unwrap();
+            let latest = state.selection.latest;
+            let fast = state.live.take(latest, clock.now());
+            let stamp = state.selection.snapshot.as_ref().map(|s| s.at);
+            let changed = stamp != sent_snapshot
+                && (latest.is_some_and(|cue| cue.revision != sent_revision)
+                    || last_selection.elapsed() >= Duration::from_millis(10));
+            let snapshot = if changed || last_selection.elapsed() >= Duration::from_secs(1) {
+                state.selection.snapshot.clone()
+            } else {
+                None
+            };
+            drop(state);
+            if let Some(cue) = latest {
+                if let Some(update) = fast {
+                    send(
+                        &session,
+                        &Packet::Application {
+                            host: id.clone(),
+                            cue,
+                            live: true,
+                            snapshot: Some(update),
+                        },
+                    )?;
+                }
+                if cue.revision != sent_revision
+                    || changed
+                    || last_selection.elapsed() >= Duration::from_secs(1)
+                {
+                    send(
+                        &session,
+                        &Packet::Application {
+                            host: id.clone(),
+                            cue,
+                            live: false,
+                            snapshot,
+                        },
+                    )?;
+                    sent_snapshot = stamp;
+                    sent_revision = cue.revision;
+                    last_selection = Instant::now();
+                }
+            }
+        }
+        if !options.host && estimate.ready() {
+            if let Some(host) = &host_id {
+                let live = status.lock().unwrap().live.clone();
+                let application_ready = live.acknowledged();
+                if application_ready != last_application_ack {
+                    let (rtt, offset) = estimate.best().unwrap();
+                    send(
+                        &session,
+                        &Packet::ready(
+                            id.clone(),
+                            host.clone(),
+                            group,
+                            rtt,
+                            offset,
+                            live.delivery_ms(),
+                            application_ready,
+                        ),
+                    )?;
+                    last_application_ack = application_ready;
+                }
+            }
+        }
         if last_tick.elapsed() >= Duration::from_millis(500) {
             last_tick = Instant::now();
             if options.host {
@@ -1189,6 +1412,40 @@ fn discover(_: &AtomicBool) -> anyhow::Result<String> {
 mod tests {
     use super::*;
     #[test]
+    fn lan_application_readiness_changes_while_audio_is_idle() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let a = Arc::new(Mutex::new(Engine::default()));
+        let b = Arc::new(Mutex::new(Engine::default()));
+        let host = Handle::start(
+            Arc::downgrade(&a),
+            Options {
+                port,
+                advertise: false,
+                ..Options::host()
+            },
+        );
+        let wait = |condition: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !condition() {
+                assert!(Instant::now() < deadline, "{:?}", host.status());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait(&|| !host.status().browser_endpoint.is_empty());
+        let guest = Handle::start(
+            Arc::downgrade(&b),
+            Options::join(Some(format!("tcp/127.0.0.1:{port}"))),
+        );
+        wait(&|| host.status().ready == 1);
+        for token in [Some(17), Some(18), None] {
+            guest.status().live.acknowledge(token);
+            wait(&|| host.status().application_ready == token);
+        }
+    }
+
+    #[test]
     fn late_native_and_web_participants_get_targeted_position_without_host_restart() {
         use tungstenite::{client::IntoClientRequest, Message};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1266,6 +1523,8 @@ mod tests {
             serde_json::to_string(&Packet::Ready {
                 node: "late-web".into(),
                 host: host_id,
+                delivery_ms: None,
+                application_ready: None,
                 rtt: 1.,
                 offset: 0.,
                 group: 1,
@@ -1375,6 +1634,8 @@ mod tests {
         let ready = || Packet::Ready {
             node: "web-request-test".into(),
             host: host_id.clone(),
+            delivery_ms: None,
+            application_ready: None,
             rtt: 1.,
             offset: 0.,
             group: 1,
@@ -1413,6 +1674,8 @@ mod tests {
             Packet::Ready {
                 node: "second-browser".into(),
                 host: host_id.clone(),
+                delivery_ms: None,
+                application_ready: None,
                 rtt: 1.,
                 offset: 0.,
                 group: 1,
@@ -1661,6 +1924,83 @@ mod tests {
             host.status(),
             follower.status()
         );
+        let selection = host.publish(1, 5, 300).unwrap();
+        assert!(host.take_due().is_none());
+        assert!(!host.snapshot(selection.revision, "early".into()));
+        assert!(host.session_deadline(selection.at).is_some());
+        assert!(host.session_deadline(f64::NAN).is_none());
+        assert!(host.session_deadline(selection.at + 6000.).is_none());
+        let start = Instant::now();
+        while follower.take_due() != Some(selection) {
+            assert!(
+                start.elapsed() < Duration::from_secs(4),
+                "{:?}",
+                follower.status()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(follower.session_clock().unwrap().host_ms >= selection.at);
+        assert_eq!(follower.status().sequence, 0);
+        assert!(!b.lock().unwrap().net_running());
+        // The estimated follower clock may cross the deadline slightly
+        // before the host, particularly under heavy build load.
+        while host.session_clock().unwrap().host_ms < selection.at {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(host.snapshot(selection.revision, "frame".into()));
+        let start = Instant::now();
+        loop {
+            if let Some((cue, snap)) = follower.take_snapshot() {
+                assert_eq!(cue, selection);
+                assert_eq!(snap.data, "frame");
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(4));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Back-to-back controls must bypass the old quarter-second limiter.
+        assert!(host.session_clock().unwrap().rtt_ms.is_finite());
+        let mut delays = Vec::new();
+        for i in 0..6 {
+            let data = format!("D1{i}");
+            let sent = Instant::now();
+            assert!(host.snapshot(selection.revision, data.clone()));
+            loop {
+                if let Some((cue, snap)) = follower.take_snapshot() {
+                    assert_eq!(cue, selection);
+                    assert_eq!(snap.data, data);
+                    delays.push(sent.elapsed());
+                    break;
+                }
+                assert!(sent.elapsed() < Duration::from_secs(2));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        delays.sort();
+        eprintln!("Loopback application delays {delays:?}");
+        assert!(delays[3] < Duration::from_millis(200), "{delays:?}");
+        // Bypass both UI polls and verify that the peer reports actual
+        // delivery age on its next clock refresh.
+        let (tx, rx) = std::sync::mpsc::channel();
+        follower.status().live.listen(
+            selection.revision,
+            Arc::new(move |data, age| {
+                if data != "D1urgent" {
+                    return false;
+                }
+                tx.send(age).is_ok()
+            }),
+        );
+        host.status()
+            .live
+            .publish(selection.revision, "D1urgent".into());
+        let age = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!((0.0..500.).contains(&age));
+        let timeout = Instant::now() + Duration::from_secs(3);
+        while host.status().control_delivery_ms.is_none() {
+            assert!(Instant::now() < timeout);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         host.trade_bars(0);
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(4) {

@@ -303,12 +303,12 @@ impl Player {
         if endpoint.is_empty() {
             return;
         }
-        self.join_endpoint(&endpoint);
+        self.join_endpoint(&endpoint, false);
     }
     /// Pair with an Android BLE clock host, without a WebSocket clock channel.
     #[cfg(feature = "web-network")]
     pub fn join_ble(&mut self) {
-        self.join_endpoint("ble://music");
+        self.join_endpoint("ble://music", false);
     }
     #[cfg(feature = "web-network")]
     pub fn ble_selection_pending(&self) -> bool {
@@ -334,21 +334,47 @@ impl Player {
         crate::browser_session::select_ble_bridge(id);
     }
     #[cfg(feature = "web-network")]
-    fn join_endpoint(&mut self, endpoint: &str) {
+    /// Join as a transition participant. Refresh readiness while prepared.
+    pub fn join_application_session(&mut self, endpoint: &str) {
+        self.join_endpoint(endpoint, true);
+    }
+    /// Refresh a prepared transition, or pass None to withdraw readiness.
+    #[cfg(feature = "web-network")]
+    pub fn acknowledge_application(&self, token: Option<u32>) {
+        if let Some(client) = &self.network {
+            client.acknowledge(token);
+        }
+    }
+    #[cfg(feature = "web-network")]
+    fn join_endpoint(&mut self, endpoint: &str, participate: bool) {
         self.leave_network();
         self.network_sequence = 0;
-        let error = enable_audio();
-        if !error.is_empty() {
-            self.status = error;
-            return;
-        }
-        match crate::browser_session::Client::connect(endpoint, self.network_group) {
+        // Keep the gesture for Web Audio, but a silent viewer can still follow cues.
+        self.warm_audio();
+        match crate::browser_session::Client::connect(endpoint, self.network_group, participate) {
             Ok(n) => self.network = Some(n),
             Err(_) => {
                 self.status = "Could not open WebSocket; use the native browser join link".into()
             }
         }
         self.checked_ms = 0.;
+    }
+    #[cfg(feature = "web-network")]
+    pub fn session_clock(&self) -> Option<crate::session::SessionClock> {
+        self.network.as_ref()?.session_clock()
+    }
+    #[cfg(feature = "web-network")]
+    pub fn take_snapshot(
+        &self,
+    ) -> Option<(
+        crate::session::ApplicationCue,
+        crate::session::ApplicationSnapshot,
+    )> {
+        self.network.as_ref()?.take_snapshot()
+    }
+    #[cfg(feature = "web-network")]
+    pub fn take_application(&self) -> Option<crate::session::ApplicationCue> {
+        self.network.as_ref()?.take_due()
     }
     #[cfg(feature = "web-network")]
     pub fn network_status(&self) -> crate::browser_session::Status {

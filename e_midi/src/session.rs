@@ -22,6 +22,14 @@ pub(crate) enum TransportRequest {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Packet {
+    Application {
+        host: String,
+        cue: ApplicationCue,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        live: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snapshot: Option<ApplicationSnapshot>,
+    },
     Request {
         node: String,
         host: String,
@@ -59,6 +67,10 @@ pub(crate) enum Packet {
         node: String,
         host: String,
         rtt: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delivery_ms: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        application_ready: Option<u32>,
         offset: f64,
         group: u8,
     },
@@ -91,12 +103,239 @@ pub(crate) enum Packet {
         playing: bool,
     },
 }
+// IDs are opaque to legacy transports. Advertise support without adding a
+// field to Announce/Ping, which older decoders parse with deny_unknown_fields.
+pub(crate) fn participates(id: &str) -> bool {
+    id.starts_with("app1-")
+}
+pub(crate) fn follows_views(id: &str) -> bool {
+    participates(id) || id.starts_with("view1-")
+}
+impl Packet {
+    pub(crate) fn ready(
+        node: String,
+        host: String,
+        group: u8,
+        rtt: f64,
+        offset: f64,
+        delivery_ms: Option<f64>,
+        application_ready: Option<u32>,
+    ) -> Self {
+        let extended = participates(&host);
+        Self::Ready {
+            node,
+            host,
+            group,
+            rtt,
+            offset,
+            delivery_ms: delivery_ms.filter(|_| extended),
+            application_ready: application_ready.filter(|_| extended),
+        }
+    }
+}
+/// A sample of the session clock. All fields are milliseconds.
+#[derive(Debug, Clone, Copy)]
+pub struct SessionClock {
+    pub host_ms: f64,
+    pub offset_ms: f64,
+    pub rtt_ms: f64,
+}
+
+/// One retained application selection per session. A newer selection supersedes
+/// any pending selection. The application owns the schema and value numbers.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ApplicationCue {
+    pub schema: u32,
+    pub value: u32,
+    pub revision: u64,
+    pub at: f64,
+}
+
+/// Replaceable state sampled in host milliseconds for the enclosing cue revision.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ApplicationSnapshot {
+    pub at: f64,
+    pub data: String,
+}
+
+#[derive(Default, Clone, Debug)]
+pub(crate) struct Selection {
+    pub(crate) latest: Option<ApplicationCue>,
+    consumed: bool,
+    pub(crate) snapshot: Option<ApplicationSnapshot>,
+    delivered: Option<f64>,
+    control: Option<ApplicationSnapshot>,
+    last_control: Option<f64>,
+}
+impl Selection {
+    pub(crate) fn observe(&mut self, cue: ApplicationCue, now: f64) {
+        if cue.at.is_finite()
+            && cue.at <= now + 5000.
+            && cue.revision > self.latest.map_or(0, |c| c.revision)
+        {
+            self.latest = Some(cue);
+            self.snapshot = None;
+            self.delivered = None;
+            self.control = None;
+            self.last_control = None;
+            self.consumed = false;
+        }
+    }
+    pub(crate) fn accept(
+        &mut self,
+        cue: ApplicationCue,
+        snapshot: Option<ApplicationSnapshot>,
+        now: f64,
+        live: bool,
+    ) {
+        if !live {
+            self.receive(cue, snapshot, now);
+            return;
+        }
+        self.observe(cue, now);
+        let Some(s) = snapshot else {
+            return;
+        };
+        if self.latest.is_some_and(|c| {
+            c.revision == cue.revision && c.schema == cue.schema && c.value == cue.value
+        }) && s.at >= cue.at
+            && s.at <= now + 500.
+            && s.data.len() <= 3000
+            && self.last_control.is_none_or(|at| at < s.at)
+            && self
+                .snapshot
+                .as_ref()
+                .is_none_or(|checkpoint| checkpoint.at < s.at)
+        {
+            self.last_control = Some(s.at);
+            self.control = Some(s);
+        }
+    }
+    pub(crate) fn receive(
+        &mut self,
+        cue: ApplicationCue,
+        snapshot: Option<ApplicationSnapshot>,
+        now: f64,
+    ) {
+        self.observe(cue, now);
+        // A relay translates deadlines using its latest offset estimate.
+        if !self.latest.is_some_and(|old| {
+            old.revision == cue.revision && old.schema == cue.schema && old.value == cue.value
+        }) {
+            return;
+        }
+        if let Some(s) = snapshot {
+            if s.at >= cue.at
+                && s.at <= now + 500.
+                && s.data.len() <= 3000
+                && self.snapshot.as_ref().is_none_or(|old| old.at < s.at)
+            {
+                if self.control.as_ref().is_some_and(|c| c.at <= s.at) {
+                    self.control = None;
+                }
+                self.snapshot = Some(s);
+            }
+        }
+    }
+    pub(crate) fn take_snapshot(&mut self) -> Option<(ApplicationCue, ApplicationSnapshot)> {
+        if !self.consumed {
+            return None;
+        }
+        let cue = self.latest?;
+        if let Some(s) = self
+            .snapshot
+            .as_ref()
+            .filter(|s| self.delivered != Some(s.at))
+        {
+            self.delivered = Some(s.at);
+            return Some((cue, s.clone()));
+        }
+        Some((cue, self.control.take()?))
+    }
+    pub(crate) fn take_due(&mut self, now: f64) -> Option<ApplicationCue> {
+        let cue = self.latest?;
+        if self.consumed || now < cue.at {
+            return None;
+        }
+        self.consumed = true;
+        Some(cue)
+    }
+}
+
+#[test]
+fn retained_selection_supersedes_pending_and_ignores_replays() {
+    let mut state = Selection::default();
+    let first = ApplicationCue {
+        schema: 1,
+        value: 2,
+        at: 100.,
+        revision: 1,
+    };
+    let second = ApplicationCue {
+        value: 5,
+        at: 200.,
+        revision: 2,
+        ..first
+    };
+    state.observe(first, 0.);
+    state.observe(second, 20.);
+    state.observe(first, 30.);
+    assert!(state.take_due(100.).is_none());
+    assert_eq!(state.take_due(200.), Some(second));
+    state.observe(second, 300.);
+    assert!(state.take_due(300.).is_none());
+}
+
+#[test]
+fn snapshots_wait_for_page_and_cannot_regress_or_cross_revisions() {
+    let mut state = Selection::default();
+    let cue = ApplicationCue {
+        schema: 1,
+        value: 5,
+        at: 100.,
+        revision: 2,
+    };
+    let snap = |at| {
+        Some(ApplicationSnapshot {
+            at,
+            data: "frame".into(),
+        })
+    };
+    state.receive(cue, snap(200.), 220.);
+    assert!(state.take_snapshot().is_none());
+    assert_eq!(state.take_due(220.), Some(cue));
+    state.receive(cue, snap(150.), 230.);
+    assert_eq!(state.take_snapshot().unwrap().1.at, 200.);
+    state.receive(cue, snap(200.), 240.);
+    assert!(state.take_snapshot().is_none());
+    state.observe(ApplicationCue { revision: 3, ..cue }, 250.);
+    state.receive(cue, snap(260.), 270.);
+    state.take_due(270.);
+    assert!(state.take_snapshot().is_none());
+}
+
+#[test]
+fn session_time_needs_probes_but_no_audio() {
+    let mut estimate = ClockEstimator::default();
+    assert!(estimate.sample(100.).is_none());
+    for i in 0..3 {
+        let t = i as f64 * 100.;
+        estimate.observe(t, t + 55., t + 56., t + 11.);
+    }
+    let clock = estimate.sample(300.).unwrap();
+    assert_eq!(clock.host_ms, 350.);
+    assert_eq!(clock.rtt_ms, 10.);
+}
+
+/// Rolling clock probes shared by native, browser and external transports.
 #[derive(Default)]
-pub(crate) struct Estimate {
+pub struct ClockEstimator {
     pub(crate) samples: VecDeque<(f64, f64)>,
 }
-impl Estimate {
-    pub(crate) fn observe(&mut self, t0: f64, t1: f64, t2: f64, t3: f64) {
+pub(crate) use ClockEstimator as Estimate;
+impl ClockEstimator {
+    /// Record local send, host receive, host send and local receive times in ms.
+    pub fn observe(&mut self, t0: f64, t1: f64, t2: f64, t3: f64) {
         if ![t0, t1, t2, t3].iter().all(|n| n.is_finite()) {
             return;
         }
@@ -109,13 +348,27 @@ impl Estimate {
         }
         self.samples.push_back((rtt, ((t1 - t0) + (t2 - t3)) / 2.));
     }
-    pub(crate) fn best(&self) -> Option<(f64, f64)> {
+    /// Lowest round trip and corresponding host-minus-local offset, in ms.
+    pub fn best(&self) -> Option<(f64, f64)> {
         self.samples
             .iter()
             .copied()
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
-    pub(crate) fn ready(&self) -> bool {
+    /// Sample synchronized time independently of the playback device.
+    pub fn sample(&self, local_ms: f64) -> Option<SessionClock> {
+        if !self.ready() {
+            return None;
+        }
+        let (rtt_ms, offset_ms) = self.best()?;
+        let host_ms = local_ms + offset_ms;
+        host_ms.is_finite().then_some(SessionClock {
+            host_ms,
+            offset_ms,
+            rtt_ms,
+        })
+    }
+    pub fn ready(&self) -> bool {
         self.samples.len() >= 3 && self.best().is_some_and(|s| s.0 < 200.)
     }
 }
@@ -273,4 +526,68 @@ mod drift_tests {
             assert!((local - 120.).abs() < 0.007, "{skew}: {}", local - 120.);
         }
     }
+}
+
+#[test]
+fn legacy_hosts_get_only_original_ready_fields() {
+    let make = |host: &str| {
+        Packet::ready(
+            "app1-client".into(),
+            host.into(),
+            1,
+            2.,
+            3.,
+            Some(4.),
+            Some(5),
+        )
+    };
+    let old = serde_json::to_value(make("legacy")).unwrap();
+    assert_eq!(
+        old,
+        serde_json::json!({"type":"ready","node":"app1-client","host":"legacy","group":1,"rtt":2.0,"offset":3.0})
+    );
+    assert!(matches!(
+        serde_json::from_value::<Packet>(old).unwrap(),
+        Packet::Ready {
+            delivery_ms: None,
+            application_ready: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        make("app1-host"),
+        Packet::Ready {
+            delivery_ms: Some(4.),
+            application_ready: Some(5),
+            ..
+        }
+    ));
+    assert!(follows_views("view1-web"));
+    assert!(!participates("view1-web"));
+}
+
+#[test]
+fn checkpoint_survives_newer_live_updates() {
+    let mut selection = Selection::default();
+    let cue = ApplicationCue {
+        schema: 1,
+        value: 1,
+        revision: 1,
+        at: 0.,
+    };
+    for (at, live) in [(3., true), (1., false), (4., true)] {
+        selection.accept(
+            cue,
+            Some(ApplicationSnapshot {
+                at,
+                data: String::new(),
+            }),
+            5.,
+            live,
+        );
+    }
+    assert_eq!(selection.take_due(5.), Some(cue));
+    assert_eq!(selection.take_snapshot().unwrap().1.at, 1.);
+    assert_eq!(selection.take_snapshot().unwrap().1.at, 4.);
+    assert!(selection.take_snapshot().is_none());
 }
