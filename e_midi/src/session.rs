@@ -108,6 +108,7 @@ pub(crate) enum Packet {
 pub(crate) fn participates(id: &str) -> bool {
     id.starts_with("app1-")
 }
+#[cfg(any(test, all(feature = "network", not(target_family = "wasm"))))]
 pub(crate) fn follows_views(id: &str) -> bool {
     participates(id) || id.starts_with("view1-")
 }

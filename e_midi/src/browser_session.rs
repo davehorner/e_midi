@@ -176,7 +176,7 @@ impl State {
                 self.last_seen = received;
                 self.estimate.observe(t0, t1, t2, received);
                 self.status.ready = self.estimate.ready() && audio_ready();
-                if let Some((rtt, offset)) = self.estimate.best() {
+                if let Some((rtt, _)) = self.estimate.best() {
                     self.status.message = format!(
                         "{} · {} RTT {rtt:.1} ms",
                         self.status.transport,
