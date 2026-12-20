@@ -13,6 +13,8 @@ async function fixture(options={}){
         if(busy-->0)throw new DOMException('GATT operation already in progress.','NetworkError');
         bytes=Uint8Array.from(bytes);writes.push(bytes);
         if(bytes[0]===5){
+            if(options.rejectClock)throw new Error('Clock write timed out');
+            if(options.dropClock)return;
             const t0=globalThis.__bleNow,seq=new DataView(bytes.buffer).getUint16(5,true),channel=new DataView(bytes.buffer).getUint32(1,true);
             globalThis.__bleNow+=3;
             const response=new Uint8Array(19),v=new DataView(response.buffer);
@@ -114,12 +116,57 @@ test('session fragments reassemble but fragmented JSON never supplies the clock 
     for(let i=0;i<bytes.length;i+=15){const frame=new Uint8Array(Math.min(15,bytes.length-i)+5);frame[0]=4;new DataView(frame.buffer).setUint32(1,f.socket.channel,true);frame.set(bytes.subarray(i,i+15),5);f.emit(frame);}
     assert.deepEqual(f.messages,[control]);f.socket.close();
 });
-test('clock loss disconnects rather than silently retaining an old clock estimate',async()=>{
-    const f=await fixture();let error;f.socket.onerror=e=>error=e.message;
-    f.socket.send(JSON.stringify({type:'ping',node:'browser',host:'android',t0:1}));await settle();
-    globalThis.__bleNow+=6000;
-    f.socket.send(JSON.stringify({type:'ping',node:'browser',host:'android',t0:2}));
-    assert.equal(f.socket.readyState,3);assert.match(error,/timed out/);assert.equal(f.socket.pending.size,0);
+test('missed replies keep probing without disconnecting or growing the queue',async()=>{
+    const options={dropClock:true};
+    const f=await fixture(options);
+    const channel=f.socket.channel;
+    f.socket.send(JSON.stringify({type:'ping',node:'browser',host:'android',t0:1}));
+    await settle();
+    for(let i=0;i<24;i++){
+        globalThis.__bleNow+=500;
+        f.socket.checkClock();
+        await settle();
+    }
+    assert.equal(f.messages.length,0);
+    assert.ok(f.socket.pending.size<=5);
+    assert.equal(f.socket.readyState,1);
+    assert.equal(f.disconnected(),0);
+    assert.equal(f.writes.filter(b=>b[0]===7).length,1);
+    options.dropClock=false;
+    f.socket.checkClock();await settle();
+    assert.equal(f.messages.at(-1).type,'pong');
+    assert.equal(f.socket.channel,channel);
+    assert.deepEqual(f.errors,[]);
+});
+test('a suspended tab rebinds the same channel before probing an expired host slot',async()=>{
+    const f=await fixture();
+    f.socket.send(JSON.stringify({type:'ping',node:'browser',host:'android',t0:1}));
+    await settle();
+    const n=f.writes.length;
+    globalThis.__bleNow+=53000;
+    f.socket.checkClock();await settle();
+    const resumed=f.writes.slice(n);
+    assert.equal(resumed[0][0],7);
+    assert.equal(new DataView(resumed[0].buffer).getUint32(1,true),f.socket.channel);
+    const ping=JSON.parse(Buffer.concat(resumed.filter(b=>b[0]===4).map(b=>b.slice(5))).toString());
+    assert.equal(ping.node,'browser');
+    assert.equal(resumed.at(-1)[0],5);
+    assert.equal(f.messages.filter(m=>m.type==='pong').length,2);
+    assert.equal(f.disconnected(),0);
+});
+test('clock write failure retries on a live link and a real disconnect still closes',async()=>{
+    const options={rejectClock:true};
+    const f=await fixture(options);
+    f.socket.send(JSON.stringify({type:'ping',node:'browser',host:'android',t0:1}));
+    await settle();
+    assert.equal(f.socket.readyState,1);
+    assert.equal(f.socket.pending.size,0);
+    options.rejectClock=false;
+    f.socket.checkClock();await settle();
+    assert.equal(f.messages.at(-1).type,'pong');
+    f.device.gatt.connected=false;
+    f.device.dispatchEvent(new Event('gattserverdisconnected'));
+    assert.equal(f.socket.readyState,3);
 });
 test('transport probes keep running without renderer or Rust polling',async()=>{
     const f=await fixture();
@@ -153,4 +200,32 @@ test('simultaneous clients ignore foreign fragments and clock replies on shared 
     const foreign=new Uint8Array(19);foreign[0]=6;new DataView(foreign.buffer).setUint32(1,b.socket.channel,true);a.emit(foreign);
     assert.equal(a.socket.readyState,1);assert.equal(a.messages.length,1);
     a.socket.close();send(b.socket.channel,{type:'progress',sequence:22});assert.equal(b.messages.length,2);b.socket.close();
+});
+
+test('a missing host announcement discards a stale GATT cache and retries with fresh discovery',async()=>{
+    const f=await fixture();
+    globalThis.__bleNow+=11000;
+    f.socket.checkClock();
+    assert.match(f.errors[0],/No host announcement/);
+    assert.equal(f.disconnected(),1);
+    let attempts=0;
+    const connect=f.device.gatt.connect.bind(f.device.gatt);
+    f.device.gatt.connect=()=>{attempts++;return connect();};
+    const retry=f.module.bleSessionSocket();liveSockets.add(retry);
+    await settle();
+    assert.equal(attempts,1);
+    assert.equal(retry.readyState,1);
+    assert.notEqual(retry.channel,f.socket.channel);
+});
+test('Android releases the physical link only after its last local client leaves',async()=>{
+    const f=await fixture();
+    navigator.userAgent='Chrome Android';
+    const second=f.module.bleSessionSocket();liveSockets.add(second);
+    await settle();
+    assert.equal(second.readyState,1);
+    f.socket.close();await settle();
+    assert.equal(f.disconnected(),0);
+    assert.equal(f.writes.at(-1)[0],8);
+    second.close();
+    assert.equal(f.disconnected(),1);
 });

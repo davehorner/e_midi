@@ -201,6 +201,20 @@ pub(crate) fn run(
             let Some(audio) = engine.upgrade() else {
                 break;
             };
+            // A missing clock invalidates scheduling, not the BLE transport.
+            // Keep playback and the session identity until the adapter disconnects.
+            if host.is_some() && last_clock.elapsed() > Duration::from_secs(5)
+                && !estimate.samples.is_empty()
+            {
+                estimate = Estimate::default();
+                announced_group = None;
+                relay.disconnected();
+                let mut s = status.lock().unwrap();
+                s.ready = 0;
+                s.rtt_ms = None;
+                s.offset_ms = None;
+                s.message = "BLE connected - resynchronizing clock".into();
+            }
             for (packet, received) in incoming.try_iter().take(128) {
                 let observed = packet.clone();
                 match packet {
@@ -242,6 +256,9 @@ pub(crate) fn run(
                         t1,
                         t2,
                     } if node == id && host.as_ref() == Some(&sender) => {
+                        if !(0. ..=500.).contains(&((received - t0) - (t2 - t1))) {
+                            continue;
+                        }
                         estimate.observe(t0, t1, t2, received);
                         last_clock = Instant::now();
                         if let Some((rtt, offset)) = estimate.best() {
@@ -472,8 +489,8 @@ pub(crate) fn run(
                     })?;
                 }
             }
-            if last_clock.elapsed() > Duration::from_secs(if host.is_some() { 5 } else { 120 }) {
-                anyhow::bail!("BLE clock timed out; playback paused");
+            if host.is_none() && last_clock.elapsed() > Duration::from_secs(120) {
+                anyhow::bail!("No BLE host announcement received");
             }
             if report.elapsed() >= Duration::from_millis(250) {
                 report = Instant::now();

@@ -71,10 +71,10 @@ class BleSessionSocket {
             if(device.endpoint){await this.connectDesktop(device);return;}
             const cached=connections.get(device.id);
             if(cached?.device.gatt.connected)device=cached.device;
-            this.device=device;this.disconnected=()=>this.close();
+            this.device=device;this.disconnected=()=>this.fail(new Error('Bluetooth link lost. Reconnect to the host.'));
             device.addEventListener('gattserverdisconnected',this.disconnected);
             if(cached?.device.gatt.connected){
-                this.rx=cached.rx;this.tx=cached.tx;this.link=cached;
+                this.rx=cached.rx;this.tx=cached.tx;this.link=cached;cached.clients++;
                 this.receive=event=>this.notification(event.target.value);
                 this.tx.addEventListener('characteristicvaluechanged',this.receive);
                 await this.openChannel();return;
@@ -97,7 +97,8 @@ class BleSessionSocket {
             this.receive=event=>this.notification(event.target.value);
             this.tx.addEventListener('characteristicvaluechanged',this.receive);
             await this.gatt(()=>this.tx.startNotifications(),'notification subscription');
-            this.link={device,rx:this.rx,tx:this.tx};connections.set(device.id,this.link);
+            if(this.closed){this.tx.removeEventListener('characteristicvaluechanged',this.receive);return;}
+            this.link={device,rx:this.rx,tx:this.tx,clients:1};connections.set(device.id,this.link);
             await this.openChannel();
         }catch(e){this.fail(e);}
     }
@@ -121,13 +122,23 @@ class BleSessionSocket {
         }),'desktop BLE connection');
         await this.openChannel();
     }
+    async hello(){
+        const bytes=new Uint8Array(5);
+        bytes[0]=7;
+        new DataView(bytes.buffer).setUint32(1,this.channel,true);
+        await this.gatt(()=>this.rx.writeValueWithResponse(bytes),'session handshake');
+    }
     async openChannel(){
-            const hello=new Uint8Array(5);hello[0]=7;new DataView(hello.buffer).setUint32(1,this.channel,true);
-            await this.gatt(()=>this.rx.writeValueWithResponse(hello),'session handshake');
+            await this.hello();
             if(this.closed){this.close();return;}
-            this.lastClock=networkNow();this.readyState=1;this.onopen?.(new Event('open'));
+            this.lastProbe=this.lastClock=networkNow();this.readyState=1;this.onopen?.(new Event('open'));
             // Rendering may stop in a background tab. The transport owns liveness.
-            this.clockTimer=setInterval(()=>{if(this.identity)this.probe();},500);
+            this.clockTimer=setInterval(()=>this.checkClock(),500);
+    }
+    checkClock(){
+        if(this.closed)return;
+        if(this.identity)this.probe();
+        else if(networkNow()-this.lastClock>10000)this.fail(new Error('No host announcement. Check that BLE hosting is on and reconnect.'));
     }
     async gatt(operation,label){
         const run=async()=>{
@@ -154,7 +165,7 @@ class BleSessionSocket {
             if(bytes[0]===6){
                 if(bytes.length!==19)throw new Error('Invalid BLE clock response');
                 const seq=value.getUint16(5,true),t0=this.pending.get(seq);this.pending.delete(seq);
-                if(t0===undefined||!this.identity)return;
+                if(t0===undefined||!this.identity||networkNow()-t0>2000)return;
                 const t1=value.getFloat64(7,true),t2=t1+value.getUint32(15,true)/1000;
                 if(!Number.isFinite(t1)||!Number.isFinite(t2)||t2<t1)throw new Error('Invalid BLE clock timestamp');
                 this.lastClock=networkNow();
@@ -182,61 +193,113 @@ class BleSessionSocket {
                 this.identity={node:packet.node,host:packet.host};
                 this.queue.push(new TextEncoder().encode(text+'\n'));
             }
-            this.probe();
+            // A synchronous failure would re-enter the WASM caller while it
+            // holds the session borrow. Report errors after send returns.
+            queueMicrotask(()=>this.probe());
         }else{
             const bytes=new TextEncoder().encode(text+'\n');
             if(bytes.length>4097)throw new Error('BLE packet is too large');
             this.queue.push(bytes);
         }
-        if(this.queue.length>32||this.clockQueue.length>4){this.fail(new Error('BLE clock link is congested'));return;}
+        if(this.queue.length>32||this.clockQueue.length>4){queueMicrotask(()=>this.fail(new Error('BLE clock link is congested')));return;}
         this.pump();
     }
     probe(){
         if(this.closed)return;
-        if(this.bound&&networkNow()-this.lastClock>5000){this.fail(new Error('BLE clock probes timed out'));return;}
         if(this.clockQueue.length===0)this.clockQueue.push(true);
         this.pump();
+    }
+    async writePacket(packet){
+        for(let offset=0;offset<packet.length;offset+=15){
+            if(this.closed)return;
+            const chunk=packet.subarray(offset,offset+15),frame=new Uint8Array(chunk.length+5);
+            frame[0]=4;
+            new DataView(frame.buffer).setUint32(1,this.channel,true);
+            frame.set(chunk,5);
+            await this.gatt(()=>this.rx.writeValueWithResponse(frame),'session write');
+        }
     }
     async pump(){
         if(this.writing||this.closed)return;this.writing=true;
         try {
             while(!this.closed&&(this.queue.length||this.clockQueue.length)){
-                // Bind identity before compact probes; then prioritize clocks.
+                // Chrome may suspend the tab longer than the host retains idle
+                // channels. A hello is idempotent; keep this subscription and ID.
+                if(this.bound&&this.identity&&(this.rebind||networkNow()-this.lastProbe>5000)){
+                    this.pending.clear();
+                    try{
+                        await this.hello();
+                        if(this.closed)return;
+                        const ping={type:'ping',...this.identity,t0:networkNow()};
+                        await this.writePacket(new TextEncoder().encode(JSON.stringify(ping)+'\n'));
+                        this.rebind=false;
+                        this.lastProbe=networkNow();
+                    }catch(error){
+                        if(!this.device?.gatt?.connected)throw error;
+                        this.rebind=true;
+                        return; // The next clock tick retries, without a busy loop.
+                    }
+                }
                 if(this.clockQueue.length&&this.bound){
                     this.clockQueue.shift();const seq=(++this.serial)&65535;
                     const bytes=new Uint8Array(7),view=new DataView(bytes.buffer);bytes[0]=5;view.setUint32(1,this.channel,true);view.setUint16(5,seq,true);
                     for(const [id,t] of this.pending)if(networkNow()-t>2000)this.pending.delete(id);
-                    await this.gatt(()=>{this.pending.set(seq,networkNow());return this.rx.writeValueWithResponse(bytes);},'clock write');continue;
+                    try{
+                        await this.gatt(()=>{
+                            this.lastProbe=networkNow();
+                            this.pending.set(seq,this.lastProbe);
+                            return this.rx.writeValueWithResponse(bytes);
+                        },'clock write');
+                    }catch(error){
+                        this.pending.delete(seq);
+                        if(!this.device?.gatt?.connected)throw error;
+                        this.rebind=true;
+                        return;
+                    }
+                    continue;
                 }
                 const packet=this.queue.shift();if(!packet)break;
-                for(let offset=0;offset<packet.length;offset+=15){
-                    if(this.closed)break;
-                    const chunk=packet.subarray(offset,offset+15),frame=new Uint8Array(chunk.length+5);frame[0]=4;
-                    new DataView(frame.buffer).setUint32(1,this.channel,true);frame.set(chunk,5);await this.gatt(()=>this.rx.writeValueWithResponse(frame),'session write');
+                try{
+                    await this.writePacket(packet);
+                    this.bound=true;
+                }catch(error){
+                    // An in-flight status write can resume after the host evicted
+                    // the channel. Never replay a partially sent action.
+                    if(!this.bound||!this.device?.gatt?.connected||networkNow()-this.lastProbe<=5000)throw error;
+                    this.rebind=true;
+                    return;
                 }
-                this.bound=true;
             }
         }catch(e){this.fail(e);}finally{this.writing=false;}
     }
     fail(error){
         if(this.closed)return;
-        this.onerror?.(new ErrorEvent('error',{message:error.message||String(error)}));this.close();
+        try{this.onerror?.(new ErrorEvent('error',{message:error.message||String(error)}));}finally{this.close(true);}
     }
-    close(){
+    close(failed=false){
         if(this.closed)return;this.closed=true;this.readyState=3;
         if(desktopChoice?.socket===this){const choice=desktopChoice;desktopChoice=null;choice.reject(new Error('BLE selection closed'));}
         clearInterval(this.clockTimer);
         this.queue.length=this.clockQueue.length=0;this.pending.clear();
         if(this.tx&&this.receive)this.tx.removeEventListener('characteristicvaluechanged',this.receive);
         if(this.disconnected)this.device.removeEventListener('gattserverdisconnected',this.disconnected);
-        // A logical leave must not tear down Chrome's shared Windows session.
-        // Keep discovered characteristics for another join in this document.
-        if(this.link&&this.device.gatt.connected){
+        // Keep healthy desktop channels shared, but never reuse a failed idle link.
+        const link=this.link;
+        if(link)link.clients--;
+        const mobile=/Android/i.test(navigator.userAgentData?.platform||navigator.userAgent||'');
+        if(link&&this.device.gatt.connected&&!(link.clients===0&&(mobile||failed))){
             const bye=new Uint8Array(5);bye[0]=8;new DataView(bye.buffer).setUint32(1,this.channel,true);
-            void serialized(this.device,()=>this.rx.writeValueWithResponse(bye),'channel close').catch(()=>{});
+            void serialized(this.device,()=>this.rx.writeValueWithResponse(bye),'channel close').catch(()=>{
+                if(!link.clients&&connections.get(this.device.id)===link){
+                    connections.delete(this.device.id);
+                    this.device.gatt.disconnect();
+                }
+            });
         }else{
-            if(this.device)connections.delete(this.device.id);
-            this.device?.gatt?.disconnect();
+            if(this.device&&(!connections.has(this.device.id)||connections.get(this.device.id)===link)){
+                connections.delete(this.device.id);
+                this.device.gatt.disconnect();
+            }
         }
         this.onclose?.(new Event('close'));
     }

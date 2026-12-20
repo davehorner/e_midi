@@ -121,8 +121,22 @@ impl State {
         }
         self.announced_ready = false;
     }
+    // A stale estimate is not a transport disconnect. Keep the identity,
+    // current playback and cue revision while collecting fresh samples.
+    fn refresh_ble_clock(&mut self, current: f64) {
+        if self.status.transport == "BLE" && self.host.is_some() && current - self.last_seen > 5000.
+        {
+            self.estimate = Estimate::default();
+            self.status.ready = false;
+            self.status.drift_ms = None;
+            self.announced_ready = false;
+            self.acknowledgement = None;
+            self.status.message = "BLE connected · resynchronizing clock".into();
+        }
+    }
     fn receive(&mut self, packet: Packet) {
         let received = now();
+        self.refresh_ble_clock(received);
         match packet {
             Packet::Application {
                 host,
@@ -162,8 +176,10 @@ impl State {
                     return;
                 }
                 if self.host.as_ref().is_none_or(|id| id == &host) {
+                    if self.host.is_none() || self.status.transport != "BLE" {
+                        self.last_seen = received;
+                    }
                     self.host = Some(host);
-                    self.last_seen = received;
                 }
             }
             Packet::Pong {
@@ -173,6 +189,9 @@ impl State {
                 t1,
                 t2,
             } if node == self.id && self.host.as_ref() == Some(&host) => {
+                if !(0. ..=500.).contains(&((received - t0) - (t2 - t1))) {
+                    return;
+                }
                 self.last_seen = received;
                 self.estimate.observe(t0, t1, t2, received);
                 self.status.ready = self.estimate.ready() && audio_ready();
@@ -363,8 +382,13 @@ impl State {
         }
     }
     fn poll(&mut self) {
+        // Preserve the transport's disconnect reason until the user retries.
+        if !self.status.active {
+            return;
+        }
         self.status.catching_up = start_pending();
         let current = now();
+        self.refresh_ble_clock(current);
         if self
             .acknowledgement
             .is_some_and(|(_, at)| current - at >= 2000.)
@@ -378,7 +402,8 @@ impl State {
                 self.leave();
             }
         }
-        if self.host.is_some() && current - self.last_seen > 5000. {
+        if self.status.transport != "BLE" && self.host.is_some() && current - self.last_seen > 5000.
+        {
             self.leave();
             self.host = None;
             self.estimate = Estimate::default();
@@ -561,7 +586,11 @@ impl Client {
         if !s.status.active {
             return None;
         }
-        s.estimate.sample(now())
+        let current = now();
+        if s.status.transport == "BLE" && current - s.last_seen > 5000. {
+            return None;
+        }
+        s.estimate.sample(current)
     }
     pub(crate) fn take_snapshot(
         &self,
