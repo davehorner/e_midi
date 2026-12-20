@@ -203,7 +203,8 @@ pub(crate) fn run(
             };
             // A missing clock invalidates scheduling, not the BLE transport.
             // Keep playback and the session identity until the adapter disconnects.
-            if host.is_some() && last_clock.elapsed() > Duration::from_secs(5)
+            if host.is_some()
+                && last_clock.elapsed() > Duration::from_secs(5)
                 && !estimate.samples.is_empty()
             {
                 estimate = Estimate::default();
