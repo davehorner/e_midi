@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.2](https://github.com/davehorner/e_midi/compare/e_midi-v0.5.1...e_midi-v0.5.2) - 2026-12-20
+
+### Changed
+
+- Restrict desktop BLE discovery to pages served from localhost, 127.0.0.1 or [::1]. Public and LAN pages now open Web Bluetooth directly without probing loopback ports.
+
 ## [0.5.1](https://github.com/davehorner/e_midi/compare/e_midi-v0.5.0...e_midi-v0.5.1) - 2026-12-20
 
 ### Added
