@@ -23,11 +23,18 @@ async function fixture(options={}){
     }};
     rx.uuid='770e3201-65ba-44cc-9e24-816dba9222c0';tx.uuid='770e3202-65ba-44cc-9e24-816dba9222c0';
     const device=new EventTarget();device.id='test-host';device.gatt={connected:false,disconnect(){disconnected++;this.connected=false;},async connect(){this.connected=true;return {disconnect(){disconnected++;},async getPrimaryService(){throw new Error('Filtered discovery must not reuse a partial Windows cache');},async getPrimaryServices(){if(options.hangDiscovery)await new Promise(()=>{});return [{uuid:'00001800-0000-1000-8000-00805f9b34fb'},{uuid:'770e3200-65ba-44cc-9e24-816dba9222c0',async getCharacteristics(){if(options.discoveryError)throw new DOMException('No Characteristics matching UUID','NotFoundError');return [tx,rx];}}];}};}};
-    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{platform:options.desktop||options.invalidBridge?'Win32':undefined,bluetooth:{requestDevice(options){requests++;assert.equal(options.filters.length,1);return Promise.resolve(device);}}}});
+    globalThis.location=new URL(options.page??'http://localhost:8080/');
+    let probes=0;
+    Object.defineProperty(globalThis,'navigator',{configurable:true,value:{platform:options.desktop||options.invalidBridge||options.page?'Win32':undefined,bluetooth:{requestDevice(options){requests++;assert.equal(options.filters.length,1);return Promise.resolve(device);}}}});
     let bridgeSocket;
-    if(options.desktop||options.invalidBridge){
+    if(options.desktop||options.invalidBridge||options.page){
         if(options.noBluetooth)delete navigator.bluetooth;
-        globalThis.fetch=async url=>({ok:true,async json(){return {protocol:'e-midi-ble-bridge-v1',devices:url.includes(':17631/')?[{id:'desktop-test',name:'Android host',endpoint:options.invalidBridge?'ws://untrusted.example/ble/'+ '1'.repeat(64):'ws://127.0.0.1:45678/ble/'+ '1'.repeat(64)}]:[]};}});
+        globalThis.fetch=async (url,settings)=>{
+            probes++;
+            assert.match(url,/^http:\/\/127\.0\.0\.1:1763[1-5]\/e-midi\/ble\/v1$/);
+            assert.equal(settings.redirect,'error');
+            return {ok:true,async json(){return {protocol:'e-midi-ble-bridge-v1',devices:url.includes(':17631/')?[{id:'desktop-test',name:'Android host',endpoint:options.invalidBridge?'ws://untrusted.example/ble/'+ '1'.repeat(64):'ws://127.0.0.1:45678/ble/'+ '1'.repeat(64)}]:[]};}};
+        };
     }
     let heldLocks=0;
     if(options.useLocks)navigator.locks={async request(_,options,run){assert.ok(options.signal);heldLocks++;try{return await run();}finally{heldLocks--;}}};
@@ -50,9 +57,24 @@ async function fixture(options={}){
         await new Promise(r=>setTimeout(r,5));
     }
     assert.equal(socket.readyState,options.discoveryError||options.hangDiscovery||options.cancelSelection?3:1);assert.equal(requests,options.desktop?0:1);
-    return {socket,writes,messages,errors,emit,device,module,bridgeSocket,heldLocks:()=>heldLocks,disconnected:()=>disconnected};
+    return {socket,writes,messages,errors,emit,device,module,bridgeSocket,probes,heldLocks:()=>heldLocks,disconnected:()=>disconnected};
 }
 const settle=()=>new Promise(r=>setTimeout(r,10));
+test('public and LAN pages use Web Bluetooth without any loopback requests',async()=>{
+    for(const page of ['https://example.com/','https://192.168.1.9/','https://localhost.example/','https://example.com/?host=127.0.0.1']){
+        const f=await fixture({page});
+        assert.equal(f.probes,0);
+        assert.equal(f.writes[0][0],7);
+        f.socket.close();
+    }
+});
+test('only local pages probe the desktop bridge over HTTP',async()=>{
+    for(const page of ['http://localhost:8080/','http://127.0.0.1/','http://[::1]:8000/','https://localhost/']){
+        const f=await fixture({desktop:true,page});
+        assert.equal(f.probes,5);
+        f.socket.close();
+    }
+});
 test('desktop BLE picker works without Web Bluetooth and forwards the same compact clock',async()=>{
     const f=await fixture({desktop:true,noBluetooth:true});assert.equal(f.writes[0][0],7);
     f.socket.send(JSON.stringify({type:'ping',node:'browser',host:'android',t0:999}));await settle();

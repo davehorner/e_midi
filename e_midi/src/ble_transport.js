@@ -14,15 +14,17 @@ export function selectBleBridge(id){
     if(device){desktopChoice=null;choice.resolve(device);}
     else if(!id){desktopChoice=null;choice.reject(new Error('BLE selection cancelled'));}
 }
+function localPage(){
+    const page=globalThis.location;
+    return (page?.protocol==='http:'||page?.protocol==='https:')&&
+        ['localhost','127.0.0.1','[::1]'].includes(page.hostname);
+}
 async function desktopDevices(){
     if(!/Win/.test(navigator.userAgentData?.platform||navigator.platform||'')||typeof fetch==='undefined')return [];
-    // Public HTTPS origins may need a loopback permission prompt. Give the user
-    // time to answer it instead of aborting discovery after 250 ms.
-    const permissionPrompt=globalThis.location?.protocol==='https:';
     const found=await Promise.allSettled([17631,17632,17633,17634,17635].map(async port=>{
-        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),permissionPrompt?60000:250);
+        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),250);
         try{
-            const response=await fetch(`http://127.0.0.1:${port}/e-midi/ble/v1`,{signal:controller.signal,cache:'no-store',credentials:'omit'});
+            const response=await fetch(`http://127.0.0.1:${port}/e-midi/ble/v1`,{signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error'});
             if(!response.ok)return [];
             const value=await response.json();if(value.protocol!=='e-midi-ble-bridge-v1'||!Array.isArray(value.devices))return [];
             return value.devices.slice(0,64).filter(device=>{
@@ -60,9 +62,12 @@ class BleSessionSocket {
         }catch(e){queueMicrotask(()=>this.fail(e));}
     }
     async choose(){
-        const devices=await desktopDevices();if(this.closed)return null;
+        // Keep remote pages on the user gesture and never probe their loopback ports.
+        const devices=localPage()?await desktopDevices():[];if(this.closed)return null;
         if(devices.length)return new Promise((resolve,reject)=>{if(desktopChoice)desktopChoice.reject(new Error('BLE selection replaced'));desktopChoice={socket:this,devices,resolve,reject};});
-        if(!navigator.bluetooth?.requestDevice)throw new Error('This browser does not support Web Bluetooth. Open Chrome or Edge, or connect the desktop app over BLE first.');
+        if(!navigator.bluetooth?.requestDevice)throw new Error(localPage()
+            ?'This browser does not support Web Bluetooth. Open Chrome or Edge, or connect the desktop app over BLE first.'
+            :'This browser does not support Web Bluetooth. Open Chrome or Edge to pair directly.');
         return navigator.bluetooth.requestDevice({filters:[{services:[BLE_SERVICE]}]});
     }
     async connect(choice){

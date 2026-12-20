@@ -106,13 +106,15 @@ independently of browser rendering. Browser logical leave/rejoin reuses the live
 page's GATT session; each leave sends BYE
 for its own channel. Timed-out operations release their cross-tab lock. Native
 applications can expose an existing BLE link with `ble_bridge::BleBridge` and
-explicit trusted website origins. Windows browsers automatically discover these
-loopback links and expose device selection to the embedding UI. Each tab owns a
+optional trusted origins. Only pages served from localhost, 127.0.0.1 or
+[::1] on Windows probe the HTTP loopback bridge and connect over a local
+WebSocket. Public and LAN pages use Web Bluetooth directly. Local pages
+expose shared device selection to the embedding UI. Each tab owns a
 separate BLE channel; remote clock probes still travel over BLE. This avoids
 Chrome's stale discovery state after the last BLE tab closes while native holds
 the link. Windows-first, browser-first, reload, last-tab closure and multiple
 browser clients were hardware-tested against an Android host in Visible Dave.
-Public HTTPS loopback permission prompts and Firefox remain untested. The native
+Firefox remains untested. The native
 application must stay running to serve shared links. Without a bridge, Web Bluetooth
 requires a supported Chrome/Edge browser on HTTPS or localhost and an explicit
 device-selection gesture. Transport drift estimates do not measure acoustic

@@ -155,14 +155,18 @@ fn local_host(host: &str, port: u16) -> bool {
 }
 fn allowed_origin(origin: &str, origins: &[String]) -> bool {
     origins.iter().any(|allowed| allowed == origin)
-        || ["http://localhost", "http://127.0.0.1"].contains(&origin)
-        || ["http://127.0.0.1:", "http://localhost:"]
-            .iter()
-            .any(|prefix| {
-                origin
-                    .strip_prefix(prefix)
-                    .is_some_and(|port| port.parse::<u16>().is_ok())
+        || ["http://", "https://"].iter().any(|scheme| {
+            let Some(authority) = origin.strip_prefix(scheme) else {
+                return false;
+            };
+            ["localhost", "127.0.0.1", "[::1]"].iter().any(|host| {
+                authority == *host
+                    || authority
+                        .strip_prefix(host)
+                        .and_then(|suffix| suffix.strip_prefix(':'))
+                        .is_some_and(|port| port.parse::<u16>().is_ok())
             })
+        })
 }
 fn reject() -> ErrorResponse {
     tungstenite::http::Response::builder()
@@ -477,6 +481,25 @@ mod tests {
         send(&mut b, 3, frame(7, 11));
         let _ = b.read();
         wire(&bridge, 8, 22);
+    }
+    #[test]
+    fn default_bridge_origins_are_loopback_only() {
+        for origin in [
+            "http://localhost:8080",
+            "https://localhost",
+            "http://127.0.0.1",
+            "http://[::1]:8080",
+        ] {
+            assert!(allowed_origin(origin, &[]));
+        }
+        for origin in [
+            "https://example.com",
+            "https://localhost.example",
+            "http://127.0.0.1:8080@example.org",
+            "null",
+        ] {
+            assert!(!allowed_origin(origin, &[]));
+        }
     }
     #[test]
     fn bridge_rejects_untrusted_origins_tokens_and_hosts() {
