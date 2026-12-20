@@ -558,6 +558,7 @@ fn run(
     let mut last_tick = Instant::now() - Duration::from_secs(2);
     let mut last_report = Instant::now();
     let mut last_bar = None;
+    let mut inputs = HashMap::<String, u64>::new();
     let mut requests: HashMap<String, (u64, Instant)> = HashMap::new();
     let mut next_request = 0u64;
     let mut joining: HashSet<String> = HashSet::new();
@@ -566,6 +567,7 @@ fn run(
             break;
         };
         let mut remote_commands = Vec::new();
+        inputs.retain(|node, _| peers.contains_key(node));
         requests.retain(|node, _| peers.contains_key(node));
         for packet in rx.try_iter().take(256) {
             let received = clock.now();
@@ -632,6 +634,14 @@ fn run(
                         )?;
                         continue;
                     }
+                    if let TransportRequest::Application { data } = command {
+                        let previous = inputs.entry(node.clone()).or_default();
+                        if request > *previous {
+                            *previous = request;
+                            status.lock().unwrap().live.input(node, data);
+                        }
+                        continue;
+                    }
                     if requests.get(&node).is_some_and(|(last, at)| {
                         request <= *last || at.elapsed() < Duration::from_millis(750)
                     }) {
@@ -645,6 +655,7 @@ fn run(
                     let command = match command {
                         TransportRequest::Play { index } => Ok(Command::Play(index, false)),
                         TransportRequest::TradeBars { index } => Ok(Command::Play(index, true)),
+                        TransportRequest::Application { .. } => unreachable!(),
                         TransportRequest::Pause => Ok(Command::Pause),
                         TransportRequest::Perform { index, parts, bars } => embedded_songs()
                             .get(index)
@@ -961,6 +972,7 @@ fn run(
             if let Command::Request(command) = command {
                 if !options.host && estimate.ready() {
                     if let Some(host) = &host_id {
+                        let input = matches!(command, TransportRequest::Application { .. });
                         next_request += 1;
                         send(
                             &session,
@@ -971,6 +983,9 @@ fn run(
                                 command,
                             },
                         )?;
+                        if input {
+                            continue;
+                        }
                         status.lock().unwrap().request_message =
                             "Requested; waiting for host…".into();
                     }
@@ -1641,6 +1656,24 @@ mod tests {
             group: 1,
         };
         write(&mut ws, ready());
+        for (number, data) in [(10, "drag"), (10, "duplicate"), (11, "bang")] {
+            write(
+                &mut ws,
+                request(number, TransportRequest::Application { data: data.into() }),
+            );
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        for expected in ["drag", "bang"] {
+            loop {
+                if let Some((node, data)) = host.status().live.take_input() {
+                    assert_eq!(node, "web-request-test");
+                    assert_eq!(data, expected);
+                    break;
+                }
+                assert!(Instant::now() < until, "missing viewer input");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         write(&mut ws, request(2, TransportRequest::Play { index: 0 }));
         assert!(result(&mut ws, 2).0);
         assert_eq!(host.status().sequence, 1);

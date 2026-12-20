@@ -621,6 +621,7 @@ impl Client {
             return;
         }
         if let Some(host) = s.host.clone() {
+            let input = matches!(command, TransportRequest::Application { .. });
             s.next_request += 1;
             s.send(&Packet::Request {
                 node: s.id.clone(),
@@ -628,6 +629,9 @@ impl Client {
                 request: s.next_request,
                 command,
             });
+            if input {
+                return;
+            }
             s.status.request_message = "Requested; waiting for host…".into();
         }
     }

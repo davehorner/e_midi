@@ -8,6 +8,7 @@ use std::{
 type Listener = Arc<dyn Fn(&str, f64) -> bool + Send + Sync>;
 #[derive(Default)]
 struct Inner {
+    inputs: VecDeque<(String, String, Instant)>,
     votes_locally: bool,
     application_ready: Option<(u32, Instant)>,
     pending: Option<(u64, String, Instant)>,
@@ -22,6 +23,22 @@ impl std::fmt::Debug for LiveControls {
     }
 }
 impl LiveControls {
+    pub(super) fn input(&self, node: String, data: String) {
+        let mut inner = self.0.lock().unwrap();
+        if data.len() <= 128 && inner.inputs.len() < 64 {
+            inner.inputs.push_back((node, data, Instant::now()));
+        }
+    }
+    pub fn take_input(&self) -> Option<(String, String)> {
+        let mut inner = self.0.lock().unwrap();
+        while let Some((node, data, at)) = inner.inputs.pop_front() {
+            if at.elapsed().as_millis() < 400 {
+                return Some((node, data));
+            }
+        }
+        None
+    }
+
     /// Acknowledge the currently prepared application transition. Refresh
     /// while it remains playable; old acknowledgements expire automatically.
     pub fn acknowledge(&self, token: Option<u32>) {

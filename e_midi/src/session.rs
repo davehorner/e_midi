@@ -6,6 +6,9 @@ use std::collections::VecDeque;
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum TransportRequest {
+    Application {
+        data: String,
+    },
     Play {
         index: usize,
     },

@@ -682,6 +682,14 @@ impl Player {
         }
     }
     #[cfg(feature = "network")]
+    pub fn send_application_input(&self, data: String) {
+        if data.len() <= 128 {
+            if let Some(n) = &self.network {
+                n.request(crate::session::TransportRequest::Application { data });
+            }
+        }
+    }
+    #[cfg(feature = "network")]
     pub fn pause_together(&mut self) {
         if let Some(n) = &self.network {
             if n.status().host {

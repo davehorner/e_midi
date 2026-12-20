@@ -468,6 +468,7 @@ pub(crate) fn run(
                 };
                 if estimate.ready() {
                     if let Some(host) = &host {
+                        let input = matches!(command, TransportRequest::Application { .. });
                         request += 1;
                         send(Packet::Request {
                             node: id.clone(),
@@ -475,6 +476,9 @@ pub(crate) fn run(
                             request,
                             command,
                         })?;
+                        if input {
+                            continue;
+                        }
                         status.lock().unwrap().request_message =
                             "Requested; waiting for BLE host".into();
                     }

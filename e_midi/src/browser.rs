@@ -235,6 +235,14 @@ impl Player {
         });
     }
     #[cfg(feature = "web-network")]
+    pub fn send_application_input(&self, data: String) {
+        if data.len() <= 128 {
+            if let Some(n) = &self.network {
+                n.request(crate::session::TransportRequest::Application { data });
+            }
+        }
+    }
+    #[cfg(feature = "web-network")]
     pub fn pause_together(&mut self) {
         self.request_transport(crate::session::TransportRequest::Pause);
     }
