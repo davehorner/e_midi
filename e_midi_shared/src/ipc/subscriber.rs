@@ -77,37 +77,12 @@ impl EventSubscriber {
         }
 
         let mut events = Vec::new(); // Check for new samples
-        let mut sample_count = 0;
         while let Some(sample) = self
             .subscriber
             .receive()
             .map_err(|_| IpcError::ReceiveError("Failed to receive".to_string()))?
         {
-            sample_count += 1;
-            println!("[IPC SUBSCRIBER DEBUG] Received sample #{}", sample_count);
-            // Deserialize the received data
-            let json_data = sample.payload();
-
-            let end = json_data
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(json_data.len());
-            let json_data = &json_data[..end];
-            // Publishers zero-pad; JSON whitespace padding is also accepted.
-            if let Ok(event) = serde_json::from_slice::<Event>(json_data) {
-                events.push(event);
-            } else if let Ok(batch) = serde_json::from_slice::<Vec<Event>>(json_data) {
-                // If single event fails, try as batch
-                events.extend(batch);
-            } else {
-                eprintln!(
-                    "[IPC SUBSCRIBER ERROR] Failed to deserialize event data: {:?}",
-                    json_data
-                );
-                return Err(IpcError::DeserializationError(
-                    "Failed to deserialize event data".to_string(),
-                ));
-            }
+            events.extend(super::decode_events(sample.payload())?);
         }
 
         // Update heartbeat tracking

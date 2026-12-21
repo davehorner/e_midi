@@ -92,7 +92,7 @@ impl EventPublisher {
         }
 
         // Serialize all events to a single payload
-        let payload = serialize_to_payload(&events)?;
+        let payload = super::serialize_batch(&events)?;
         self.publisher
             .send_copy(payload)
             .map_err(|_| IpcError::SendError("Failed to send batch".to_string()))?;

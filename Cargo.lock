@@ -1252,11 +1252,12 @@ dependencies = [
 
 [[package]]
 name = "e_midi"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "anyhow",
  "clap",
  "cpal",
+ "crc32fast",
  "crossbeam-queue",
  "crossterm 0.29.0",
  "ctrlc",
@@ -1274,6 +1275,7 @@ dependencies = [
  "midly",
  "musicxml",
  "pd-runtime",
+ "postcard",
  "rand 0.10.4",
  "ratatui 0.30.2",
  "rodio",
@@ -1291,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "e_midi_shared"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "glib",
  "gstreamer",
@@ -1300,6 +1302,7 @@ dependencies = [
  "midly",
  "musicxml",
  "once_cell",
+ "postcard",
  "quick-xml",
  "rodio",
  "serde",

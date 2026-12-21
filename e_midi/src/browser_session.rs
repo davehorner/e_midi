@@ -12,8 +12,8 @@ use web_sys::{Event, MessageEvent, WebSocket};
 extern "C" {
     #[wasm_bindgen(catch,js_name=bleSessionSocket)]
     fn ble_socket() -> Result<WebSocket, JsValue>;
-    #[wasm_bindgen(js_name=bleBridgeDevicesJson)]
-    pub(crate) fn ble_bridge_devices_json() -> String;
+    #[wasm_bindgen(js_name=bleBridgeDevices)]
+    pub(crate) fn ble_bridge_devices() -> js_sys::Array;
     #[wasm_bindgen(js_name=bleBridgeSelectionPending)]
     pub(crate) fn ble_bridge_selection_pending() -> bool;
     #[wasm_bindgen(js_name=selectBleBridge)]
@@ -87,8 +87,8 @@ struct State {
 impl State {
     fn send(&self, packet: &Packet) {
         if self.socket.ready_state() == WebSocket::OPEN {
-            if let Ok(s) = serde_json::to_string(packet) {
-                let _ = self.socket.send_with_str(&s);
+            if let Ok(bytes) = crate::session_codec::encode(packet) {
+                let _ = self.socket.send_with_u8_array(&bytes);
             }
         }
     }
@@ -464,7 +464,9 @@ impl Client {
         let socket = if ble {
             ble_socket()?
         } else {
-            WebSocket::new(endpoint)?
+            let socket = WebSocket::new(endpoint)?;
+            socket.set_binary_type(web_sys::BinaryType::Arraybuffer);
+            socket
         };
         let state = Rc::new(RefCell::new(State {
             socket: socket.clone(),
@@ -499,9 +501,33 @@ impl Client {
         let weak = Rc::downgrade(&state);
         let message = Closure::wrap(Box::new(move |e: MessageEvent| {
             if let Some(s) = weak.upgrade() {
-                if let Some(text) = e.data().as_string() {
-                    if text.len() <= 4096 {
-                        if let Ok(packet) = serde_json::from_str(&text) {
+                if ble {
+                    let data = e.data();
+                    if data.is_instance_of::<js_sys::Float64Array>() {
+                        let times = js_sys::Float64Array::new(&data);
+                        let mut state = s.borrow_mut();
+                        if let Some(host) = state.host.clone() {
+                            let node = state.id.clone();
+                            state.receive(Packet::Pong {
+                                node,
+                                host,
+                                t0: times.get_index(0),
+                                t1: times.get_index(1),
+                                t2: times.get_index(2),
+                            });
+                        }
+                    } else if data.is_instance_of::<js_sys::Uint8Array>() {
+                        let bytes = js_sys::Uint8Array::new(&data).to_vec();
+                        if let Ok(packet) = crate::ble_codec::BlePacket::decode(&bytes) {
+                            if !matches!(packet, crate::ble_codec::BlePacket::Pong { .. }) {
+                                s.borrow_mut().receive(packet.into());
+                            }
+                        }
+                    }
+                } else if let Ok(buffer) = e.data().dyn_into::<js_sys::ArrayBuffer>() {
+                    if buffer.byte_length() as usize <= crate::session_codec::MAX_FRAME {
+                        let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+                        if let Ok(packet) = crate::session_codec::decode(&bytes) {
                             s.borrow_mut().receive(packet);
                         }
                     }

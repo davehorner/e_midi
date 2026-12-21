@@ -109,8 +109,8 @@ fn client(
         }
     };
     let config = WebSocketConfig::default()
-        .max_message_size(Some(4096))
-        .max_frame_size(Some(4096));
+        .max_message_size(Some(crate::session_codec::MAX_FRAME))
+        .max_frame_size(Some(crate::session_codec::MAX_FRAME));
     let mut ws = tungstenite::accept_hdr_with_config(stream, check, Some(config))?;
     ws.get_mut()
         .set_read_timeout(Some(Duration::from_millis(10)))?;
@@ -118,7 +118,7 @@ fn client(
     let _subscriber = session
         .declare_subscriber(TOPIC)
         .callback(move |s| {
-            if s.payload().len() <= 4096 {
+            if s.payload().len() <= crate::session_codec::MAX_FRAME {
                 let _ = tx.try_send(s.payload().to_bytes().into_owned());
             }
         })
@@ -128,24 +128,22 @@ fn client(
     let result = (|| -> anyhow::Result<()> {
         while !stop.load(Ordering::Relaxed) {
             for bytes in rx.try_iter().take(32) {
+                let Ok(packet) = crate::session_codec::decode(&bytes) else {
+                    continue;
+                };
                 if !identity
                     .as_ref()
                     .is_some_and(|(node, _)| crate::session::follows_views(node))
-                    && matches!(
-                        serde_json::from_slice::<Packet>(&bytes),
-                        Ok(Packet::Application { .. })
-                    )
+                    && matches!(packet, Packet::Application { .. })
                 {
                     continue;
                 }
-                ws.send(Message::Text(String::from_utf8(bytes)?.into()))?;
+                ws.send(Message::Binary(bytes.into()))?;
             }
             match ws.read() {
-                Ok(Message::Text(text)) => {
-                    if text.len() > 4096 {
-                        anyhow::bail!("oversized browser packet");
-                    }
-                    let packet: Packet = serde_json::from_str(&text)?;
+                Ok(Message::Text(_)) => anyhow::bail!("LAN v2 requires binary session frames"),
+                Ok(Message::Binary(bytes)) => {
+                    let packet = crate::session_codec::decode(&bytes)?;
                     let permitted = match &packet {
                         Packet::Ping { node, host, .. }
                         | Packet::Ready { node, host, .. }
@@ -159,7 +157,7 @@ fn client(
                     };
                     if permitted {
                         session
-                            .put(TOPIC, text.as_bytes())
+                            .put(TOPIC, bytes.to_vec())
                             .wait()
                             .map_err(|e| anyhow::anyhow!("{e}"))?;
                     }
@@ -177,7 +175,7 @@ fn client(
         Ok(())
     })();
     if let Some((node, host)) = identity {
-        let bytes = serde_json::to_vec(&Packet::Leave { node, host })?;
+        let bytes = crate::session_codec::encode(&Packet::Leave { node, host })?;
         let _ = session.put(TOPIC, bytes).wait();
     }
     let _ = ws.close(None);
@@ -226,8 +224,8 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         let (mut ws, _) = tungstenite::client(req, stream).unwrap();
-        ws.send(Message::Text(
-            serde_json::to_string(&Packet::Ready {
+        ws.send(Message::Binary(
+            crate::session_codec::encode(&Packet::Ready {
                 node: "browser-test".into(),
                 host: "host-test".into(),
                 delivery_ms: None,
@@ -242,7 +240,7 @@ mod tests {
         .unwrap();
         let bytes = rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(matches!(
-            serde_json::from_slice::<Packet>(&bytes).unwrap(),
+            crate::session_codec::decode(&bytes).unwrap(),
             Packet::Ready { group: 1, .. }
         ));
         let _ = ws.close(None);
@@ -251,7 +249,7 @@ mod tests {
         while start.elapsed() < Duration::from_secs(2) {
             if let Ok(bytes) = rx.recv_timeout(Duration::from_millis(100)) {
                 if matches!(
-                    serde_json::from_slice::<Packet>(&bytes).unwrap(),
+                    crate::session_codec::decode(&bytes).unwrap(),
                     Packet::Leave { .. }
                 ) {
                     left = true;

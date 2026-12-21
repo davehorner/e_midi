@@ -6,7 +6,7 @@ export const BLE_TX='770e3202-65ba-44cc-9e24-816dba9222c0';
 
 export function bleSessionSocket(){return new BleSessionSocket();}
 let desktopChoice=null;
-export function bleBridgeDevicesJson(){return JSON.stringify(desktopChoice?.devices.map(({id,name})=>({id,name}))||[]);}
+export function bleBridgeDevices(){return desktopChoice?.devices.map(({id,name})=>[id,name])||[];}
 export function bleBridgeSelectionPending(){return desktopChoice!==null;}
 export function selectBleBridge(id){
     const choice=desktopChoice;if(!choice)return;
@@ -24,10 +24,13 @@ async function desktopDevices(){
     const found=await Promise.allSettled([17631,17632,17633,17634,17635].map(async port=>{
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),250);
         try{
-            const response=await fetch(`http://127.0.0.1:${port}/e-midi/ble/v1`,{signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error'});
+            const response=await fetch(`http://127.0.0.1:${port}/e-midi/ble/v2`,{signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error'});
             if(!response.ok)return [];
-            const value=await response.json();if(value.protocol!=='e-midi-ble-bridge-v1'||!Array.isArray(value.devices))return [];
-            return value.devices.slice(0,64).filter(device=>{
+            const [protocol,...lines]=(await response.text()).split('\n');
+            if(protocol!=='e-midi-ble-bridge-v2')return [];
+            return lines.slice(0,64).map(line=>{
+                const [id,name,endpoint]=line.split('\t');return {id,name,endpoint};
+            }).filter(device=>{
                 if(typeof device.id!=='string'||typeof device.name!=='string'||typeof device.endpoint!=='string')return false;
                 try{const url=new URL(device.endpoint);return url.protocol==='ws:'&&url.hostname==='127.0.0.1'&&/^\/ble\/[a-f0-9]{64}$/.test(url.pathname);}catch{return false;}
             });
@@ -53,7 +56,7 @@ class BleSessionSocket {
     constructor(){
         this.readyState=0;this.onopen=this.onmessage=this.onerror=this.onclose=null;
         this.queue=[];this.clockQueue=[];this.pending=new Map();this.serial=0;
-        this.text='';this.decoder=new TextDecoder('utf-8',{fatal:true});this.closed=false;
+        this.input=new Uint8Array(4100);this.used=0;this.closed=false;
         this.channel=crypto.getRandomValues(new Uint32Array(1))[0]||1;
         // Start discovery during the button's user activation.
         try {
@@ -109,27 +112,32 @@ class BleSessionSocket {
     }
     async connectDesktop(device){
         const socket=new WebSocket(device.endpoint),pending=new Map();let serial=0;
+        socket.binaryType="arraybuffer";
         const gatt={connected:false,disconnect(){socket.close();}};
         this.device={id:device.id,gatt};
         this.rx={writeValueWithResponse:bytes=>new Promise((resolve,reject)=>{
             const id=++serial;pending.set(id,{resolve,reject});
-            try{socket.send(JSON.stringify({id,bytes:Array.from(bytes)}));}catch(error){pending.delete(id);reject(error);}
+            const write=new Uint8Array(4+bytes.length);
+            new DataView(write.buffer).setUint32(0,id,true);write.set(bytes,4);
+            try{socket.send(write);}catch(error){pending.delete(id);reject(error);}
         })};
         await bounded(new Promise((resolve,reject)=>{
             socket.onopen=()=>{gatt.connected=true;resolve();};
             socket.onerror=()=>reject(new Error('Desktop BLE link is unavailable'));
             socket.onclose=()=>{gatt.connected=false;const error=new Error('Desktop BLE link closed');reject(error);for(const request of pending.values())request.reject(error);pending.clear();this.close();};
             socket.onmessage=event=>{try{
-                const packet=JSON.parse(event.data);
-                if(packet.ack!==undefined){const request=pending.get(packet.ack);pending.delete(packet.ack);if(request){if(packet.ok)request.resolve();else request.reject(new Error(packet.error||'BLE write failed'));}}
-                else if(Array.isArray(packet.frame)){const bytes=Uint8Array.from(packet.frame);this.notification(new DataView(bytes.buffer));}
+                const view=new DataView(event.data);
+                if(view.getUint8(0)===0){
+                    const id=view.getUint32(1,true),request=pending.get(id);pending.delete(id);
+                    if(request){if(view.getUint8(5))request.resolve();else request.reject(new Error('BLE write failed'));}
+                }else this.notification(view);
             }catch(error){this.fail(error);}};
         }),'desktop BLE connection');
         await this.openChannel();
     }
     async hello(){
         const bytes=new Uint8Array(5);
-        bytes[0]=7;
+        bytes[0]=13;
         new DataView(bytes.buffer).setUint32(1,this.channel,true);
         await this.gatt(()=>this.rx.writeValueWithResponse(bytes),'session handshake');
     }
@@ -160,7 +168,7 @@ class BleSessionSocket {
         // coordinate our tabs; retries also cover another application's access.
         return serialized(this.device,run,label);
     }
-    message(packet){this.onmessage?.(new MessageEvent('message',{data:typeof packet==='string'?packet:JSON.stringify(packet)}));}
+    message(packet){this.onmessage?.(new MessageEvent('message',{data:packet}));}
     notification(value){
         if(this.closed)return;
         try {
@@ -174,36 +182,31 @@ class BleSessionSocket {
                 const t1=value.getFloat64(7,true),t2=t1+value.getUint32(15,true)/1000;
                 if(!Number.isFinite(t1)||!Number.isFinite(t2)||t2<t1)throw new Error('Invalid BLE clock timestamp');
                 this.lastClock=networkNow();
-                this.message({type:'pong',...this.identity,t0,t1,t2});return;
+                this.message(new Float64Array([t0,t1,t2]));return;
             }
-            if(bytes[0]!==4)throw new Error('Unknown BLE frame');
-            this.text+=this.decoder.decode(bytes.subarray(5),{stream:true});
-            if(this.text.length>8192)throw new Error('BLE session packet is too large');
-            let end;
-            while((end=this.text.indexOf('\n'))>=0){
-                const line=this.text.slice(0,end);this.text=this.text.slice(end+1);
-                if(!line)continue;
-                const packet=JSON.parse(line);
-                // The initial full ping binds the follower identity. All clock
-                // estimates use the compact response, never fragmented JSON.
-                if(packet.type!=='pong')this.message(line);
-            }
+            if((bytes[0]!==14&&bytes[0]!==15)||bytes.length<=7)throw new Error('Invalid BLE fragment');
+            const offset=value.getUint16(5,true);
+            if(!offset)this.used=0;
+            if(offset!==this.used||offset+bytes.length-7>this.input.length){this.used=0;return;}
+            this.input.set(bytes.subarray(7),offset);
+            this.used+=bytes.length-7;
+            if(bytes[0]===15){const packet=this.input.slice(0,this.used);this.used=0;this.message(packet);}
         }catch(e){this.fail(e);}
     }
-    send(text){
+    send(data){
         if(this.readyState!==1)throw new Error('BLE clock is disconnected');
-        const packet=JSON.parse(text);
-        if(packet.type==='ping'){
+        // Copy out of WASM memory before returning. Variant 5 is Ping in v1.
+        const bytes=new Uint8Array(data);
+        if(bytes.length<5||bytes.length>4100)throw new Error('Invalid BLE packet size');
+        if(bytes[0]===5){
             if(!this.identity){
-                this.identity={node:packet.node,host:packet.host};
-                this.queue.push(new TextEncoder().encode(text+'\n'));
+                this.identity=bytes;
+                this.queue.push(bytes);
             }
             // A synchronous failure would re-enter the WASM caller while it
             // holds the session borrow. Report errors after send returns.
             queueMicrotask(()=>this.probe());
         }else{
-            const bytes=new TextEncoder().encode(text+'\n');
-            if(bytes.length>4097)throw new Error('BLE packet is too large');
             this.queue.push(bytes);
         }
         if(this.queue.length>32||this.clockQueue.length>4){queueMicrotask(()=>this.fail(new Error('BLE clock link is congested')));return;}
@@ -215,12 +218,14 @@ class BleSessionSocket {
         this.pump();
     }
     async writePacket(packet){
-        for(let offset=0;offset<packet.length;offset+=15){
+        for(let offset=0;offset<packet.length;offset+=13){
             if(this.closed)return;
-            const chunk=packet.subarray(offset,offset+15),frame=new Uint8Array(chunk.length+5);
-            frame[0]=4;
-            new DataView(frame.buffer).setUint32(1,this.channel,true);
-            frame.set(chunk,5);
+            const chunk=packet.subarray(offset,offset+13),frame=new Uint8Array(chunk.length+7);
+            frame[0]=offset+chunk.length===packet.length?15:14;
+            const view=new DataView(frame.buffer);
+            view.setUint32(1,this.channel,true);
+            view.setUint16(5,offset,true);
+            frame.set(chunk,7);
             await this.gatt(()=>this.rx.writeValueWithResponse(frame),'session write');
         }
     }
@@ -235,8 +240,7 @@ class BleSessionSocket {
                     try{
                         await this.hello();
                         if(this.closed)return;
-                        const ping={type:'ping',...this.identity,t0:networkNow()};
-                        await this.writePacket(new TextEncoder().encode(JSON.stringify(ping)+'\n'));
+                        await this.writePacket(this.identity);
                         this.rebind=false;
                         this.lastProbe=networkNow();
                     }catch(error){

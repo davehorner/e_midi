@@ -13,7 +13,7 @@ use std::{
 
 pub struct FollowerTransport {
     incoming: mpsc::SyncSender<(Packet, f64)>,
-    outgoing: mpsc::Receiver<String>,
+    outgoing: mpsc::Receiver<Packet>,
     clock: Arc<Clock>,
     stop: Arc<AtomicBool>,
 }
@@ -56,7 +56,7 @@ mod tests {
             let state = follower.status();
             if state.ready > 0 && !requested && follower.take_due() == Some(selection) {
                 assert_eq!(state.sequence, 0);
-                assert_eq!(follower.take_snapshot().unwrap().1.data, "late");
+                assert_eq!(follower.take_snapshot().unwrap().1.data, b"late");
                 assert!(follower.publish(1, 6, 100).is_err());
                 follower.request(TransportRequest::Play {
                     index: if cfg!(feature = "pd") { 15 } else { 0 },
@@ -118,7 +118,7 @@ impl FollowerTransport {
     ) -> (
         Self,
         mpsc::Receiver<(Packet, f64)>,
-        mpsc::SyncSender<String>,
+        mpsc::SyncSender<Packet>,
     ) {
         let (incoming, rx) = mpsc::sync_channel(128);
         let (tx, outgoing) = mpsc::sync_channel(128);
@@ -137,9 +137,14 @@ impl FollowerTransport {
         self.clock.now()
     }
     pub fn send(&self, text: &str) -> anyhow::Result<()> {
-        let received = self.clock_now();
         anyhow::ensure!(text.len() <= 4096, "BLE session packet exceeds limit");
-        let packet: Packet = serde_json::from_str(text)?;
+        self.send_packet(serde_json::from_str(text)?)
+    }
+    pub fn send_ble(&self, packet: crate::ble_codec::BlePacket) -> anyhow::Result<()> {
+        self.send_packet(packet.into())
+    }
+    fn send_packet(&self, packet: Packet) -> anyhow::Result<()> {
+        let received = self.clock_now();
         anyhow::ensure!(
             matches!(
                 packet,
@@ -157,7 +162,12 @@ impl FollowerTransport {
             .map_err(|e| anyhow::anyhow!("BLE follower unavailable: {e}"))
     }
     pub fn try_receive(&self) -> Result<String, mpsc::TryRecvError> {
-        self.outgoing.try_recv()
+        self.outgoing
+            .try_recv()
+            .map(|p| serde_json::to_string(&p).expect("session packet"))
+    }
+    pub fn try_receive_ble(&self) -> Result<crate::ble_codec::BlePacket, mpsc::TryRecvError> {
+        self.outgoing.try_recv().map(Into::into)
     }
 }
 impl Drop for FollowerTransport {
@@ -167,7 +177,7 @@ impl Drop for FollowerTransport {
 }
 pub(crate) struct Channels {
     pub incoming: mpsc::Receiver<(Packet, f64)>,
-    pub outgoing: mpsc::SyncSender<String>,
+    pub outgoing: mpsc::SyncSender<Packet>,
 }
 pub(crate) fn run(
     engine: Weak<Mutex<crate::audio::Engine>>,
@@ -181,7 +191,7 @@ pub(crate) fn run(
     let Channels { incoming, outgoing } = channels;
     let send = |packet: Packet| -> anyhow::Result<()> {
         outgoing
-            .try_send(serde_json::to_string(&packet)?)
+            .try_send(packet)
             .map_err(|e| anyhow::anyhow!("BLE output queue: {e}"))
     };
     let id = format!("app1-ble-native-{}-{}", std::process::id(), clock.now());

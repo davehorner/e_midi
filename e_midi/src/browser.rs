@@ -235,7 +235,7 @@ impl Player {
         });
     }
     #[cfg(feature = "web-network")]
-    pub fn send_application_input(&self, data: String) {
+    pub fn send_application_input(&self, data: Vec<u8>) {
         if data.len() <= 128 {
             if let Some(n) = &self.network {
                 n.request(crate::session::TransportRequest::Application { data });
@@ -324,16 +324,11 @@ impl Player {
     }
     #[cfg(feature = "web-network")]
     pub fn ble_devices(&self) -> Vec<(String, String)> {
-        serde_json::from_str::<Vec<serde_json::Value>>(
-            &crate::browser_session::ble_bridge_devices_json(),
-        )
-        .unwrap_or_default()
-        .into_iter()
+        crate::browser_session::ble_bridge_devices()
+        .iter()
         .filter_map(|device| {
-            Some((
-                device["id"].as_str()?.to_string(),
-                device["name"].as_str()?.to_string(),
-            ))
+            let pair = js_sys::Array::from(&device);
+            Some((pair.get(0).as_string()?, pair.get(1).as_string()?))
         })
         .collect()
     }

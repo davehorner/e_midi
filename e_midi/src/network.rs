@@ -16,7 +16,7 @@ use zenoh::Wait;
 
 pub const DEFAULT_PORT: u16 = 7447;
 pub const SERVICE_TYPE: &str = "_e-midi._tcp";
-pub(crate) const TOPIC: &str = "emidi/sync/v1/visible-dave";
+pub(crate) const TOPIC: &str = "emidi/sync/v2/visible-dave";
 const LEAD_MS: f64 = 2000.;
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -252,11 +252,8 @@ impl Handle {
     pub(crate) fn current_application(&self) -> Option<crate::session::ApplicationCue> {
         self.status.lock().unwrap().selection.latest
     }
-    pub(crate) fn snapshot(&self, revision: u64, data: String) -> bool {
+    pub(crate) fn snapshot(&self, revision: u64, data: Vec<u8>) -> bool {
         if data.len() > 3000
-            || !data
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"+/=_-".contains(&b))
         {
             return false;
         }
@@ -395,7 +392,7 @@ impl Clock {
     }
 }
 pub(crate) fn send(session: &zenoh::Session, packet: &Packet) -> anyhow::Result<()> {
-    let bytes = serde_json::to_vec(packet)?;
+    let bytes = crate::session_codec::encode(packet)?;
     session
         .put(TOPIC, bytes)
         .wait()
@@ -512,12 +509,8 @@ fn run(
     let _sub = session
         .declare_subscriber(TOPIC)
         .callback(move |s| {
-            if s.payload().len() > 4096 {
-                return;
-            }
-            let payload = s.payload().to_bytes();
-            if payload.len() <= 4096 {
-                if let Ok(p) = serde_json::from_slice::<Packet>(&payload) {
+            if s.payload().len() <= crate::session_codec::MAX_FRAME {
+                if let Ok(p) = crate::session_codec::decode(&s.payload().to_bytes()) {
                     let _ = tx.try_send(p);
                 }
             }
@@ -1352,7 +1345,7 @@ pub(crate) fn advertise(port: u16, stop: Arc<AtomicBool>, status: Arc<Mutex<Stat
             let mut service = MdnsService::new(ServiceType::new("e-midi", "tcp")?, port);
             service.set_name("Visible Dave music");
             let mut txt = TxtRecord::new();
-            txt.insert("protocol", "emidi-sync-v1")?;
+            txt.insert("protocol", "emidi-sync-v2")?;
             service.set_txt_record(txt);
             let registered = status.clone();
             service.set_registered_callback(Box::new(move |result, _| {
@@ -1385,7 +1378,7 @@ fn discover(stop: &AtomicBool) -> anyhow::Result<String> {
         MdnsBrowser::new(ServiceType::new("e-midi", "tcp").map_err(|e| anyhow::anyhow!("{e}"))?);
     browser.set_service_callback(Box::new(move |result, _| {
         if let Ok(BrowserEvent::Add(s)) = result {
-            if s.txt().as_ref().and_then(|t| t.get("protocol")).as_deref() != Some("emidi-sync-v1")
+            if s.txt().as_ref().and_then(|t| t.get("protocol")).as_deref() != Some("emidi-sync-v2")
             {
                 return;
             }
@@ -1528,14 +1521,15 @@ mod tests {
             .unwrap();
         let (mut ws, _) = tungstenite::client(req, stream).unwrap();
         let host_id = loop {
-            if let Message::Text(text) = ws.read().unwrap() {
-                if let Packet::Announce { host, .. } = serde_json::from_str(&text).unwrap() {
+            if let Message::Binary(text) = ws.read().unwrap() {
+                if let Packet::Announce { host, .. } = crate::session_codec::decode(&text).unwrap()
+                {
                     break host;
                 }
             }
         };
-        ws.send(Message::Text(
-            serde_json::to_string(&Packet::Ready {
+        ws.send(Message::Binary(
+            crate::session_codec::encode(&Packet::Ready {
                 node: "late-web".into(),
                 host: host_id,
                 delivery_ms: None,
@@ -1549,14 +1543,14 @@ mod tests {
         ))
         .unwrap();
         loop {
-            if let Message::Text(text) = ws.read().unwrap() {
+            if let Message::Binary(text) = ws.read().unwrap() {
                 if let Packet::Control {
                     target: Some(node),
                     sequence,
                     position_ms,
                     paused,
                     ..
-                } = serde_json::from_str(&text).unwrap()
+                } = crate::session_codec::decode(&text).unwrap()
                 {
                     assert_eq!(node, "late-web");
                     assert_eq!(sequence, 7);
@@ -1608,26 +1602,27 @@ mod tests {
         };
         let mut ws = connect();
         let host_id = loop {
-            if let Message::Text(text) = ws.read().unwrap() {
-                if let Packet::Announce { host, .. } = serde_json::from_str(&text).unwrap() {
+            if let Message::Binary(text) = ws.read().unwrap() {
+                if let Packet::Announce { host, .. } = crate::session_codec::decode(&text).unwrap()
+                {
                     break host;
                 }
             }
         };
         let write = |ws: &mut tungstenite::WebSocket<std::net::TcpStream>, packet: Packet| {
-            ws.send(Message::Text(
-                serde_json::to_string(&packet).unwrap().into(),
+            ws.send(Message::Binary(
+                crate::session_codec::encode(&packet).unwrap().into(),
             ))
             .unwrap();
         };
         let result = |ws: &mut tungstenite::WebSocket<std::net::TcpStream>, request| loop {
-            if let Message::Text(text) = ws.read().unwrap() {
+            if let Message::Binary(text) = ws.read().unwrap() {
                 if let Packet::RequestResult {
                     request: r,
                     accepted,
                     message,
                     ..
-                } = serde_json::from_str(&text).unwrap()
+                } = crate::session_codec::decode(&text).unwrap()
                 {
                     if r == request {
                         break (accepted, message);
@@ -1667,7 +1662,7 @@ mod tests {
             loop {
                 if let Some((node, data)) = host.status().live.take_input() {
                     assert_eq!(node, "web-request-test");
-                    assert_eq!(data, expected);
+                    assert_eq!(data, expected.as_bytes());
                     break;
                 }
                 assert!(Instant::now() < until, "missing viewer input");
@@ -1985,7 +1980,7 @@ mod tests {
         loop {
             if let Some((cue, snap)) = follower.take_snapshot() {
                 assert_eq!(cue, selection);
-                assert_eq!(snap.data, "frame");
+                assert_eq!(snap.data, b"frame");
                 break;
             }
             assert!(start.elapsed() < Duration::from_secs(4));
@@ -1995,7 +1990,7 @@ mod tests {
         assert!(host.session_clock().unwrap().rtt_ms.is_finite());
         let mut delays = Vec::new();
         for i in 0..6 {
-            let data = format!("D1{i}");
+            let data = vec![0, 45, i, 255];
             let sent = Instant::now();
             assert!(host.snapshot(selection.revision, data.clone()));
             loop {
@@ -2018,7 +2013,7 @@ mod tests {
         follower.status().live.listen(
             selection.revision,
             Arc::new(move |data, age| {
-                if data != "D1urgent" {
+                if data != b"D1urgent" {
                     return false;
                 }
                 tx.send(age).is_ok()

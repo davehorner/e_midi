@@ -633,7 +633,7 @@ impl Player {
         self.network.as_ref()?.current_application()
     }
     #[cfg(feature = "network")]
-    pub fn publish_snapshot(&self, revision: u64, data: String) -> bool {
+    pub fn publish_snapshot(&self, revision: u64, data: Vec<u8>) -> bool {
         self.network
             .as_ref()
             .is_some_and(|n| n.snapshot(revision, data))
@@ -682,7 +682,7 @@ impl Player {
         }
     }
     #[cfg(feature = "network")]
-    pub fn send_application_input(&self, data: String) {
+    pub fn send_application_input(&self, data: Vec<u8>) {
         if data.len() <= 128 {
             if let Some(n) = &self.network {
                 n.request(crate::session::TransportRequest::Application { data });
@@ -702,7 +702,7 @@ impl Player {
     pub fn pause_handle(&self) -> PauseHandle {
         PauseHandle(Arc::downgrade(&self.state))
     }
-    /// Connect to the e_midi JSON event bus using iceoryx2 0.10.1.
+    /// Connect to the e_midi Postcard event bus using iceoryx2 0.10.1.
     #[cfg(feature = "audio-ipc")]
     pub fn enable_ipc(&mut self) {
         self.enable_ipc_named(e_midi_shared::ipc::EMIDI_EVENTS_SERVICE);

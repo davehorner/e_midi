@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum TransportRequest {
     Application {
-        data: String,
+        data: Vec<u8>,
     },
     Play {
         index: usize,
@@ -159,7 +159,7 @@ pub struct ApplicationCue {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ApplicationSnapshot {
     pub at: f64,
-    pub data: String,
+    pub data: Vec<u8>,
 }
 
 #[derive(Default, Clone, Debug)]
@@ -584,7 +584,7 @@ fn checkpoint_survives_newer_live_updates() {
             cue,
             Some(ApplicationSnapshot {
                 at,
-                data: String::new(),
+                data: Vec::new(),
             }),
             5.,
             live,

@@ -287,7 +287,10 @@ fn run(
     let _sub = session
         .declare_subscriber(TOPIC)
         .callback(move |sample| {
-            if let Ok(p) = serde_json::from_slice::<Packet>(&sample.payload().to_bytes()) {
+            if sample.payload().len() > crate::session_codec::MAX_FRAME {
+                return;
+            }
+            if let Ok(p) = crate::session_codec::decode(&sample.payload().to_bytes()) {
                 let _ = tx.try_send((p, arrival.now()));
             }
         })
@@ -622,17 +625,25 @@ mod tests {
         };
         fn receive(ws: &mut tungstenite::WebSocket<TcpStream>, kind: &str) -> Packet {
             loop {
-                if let Message::Text(text) = ws.read().unwrap() {
-                    let p: Packet = serde_json::from_str(&text).unwrap();
-                    if serde_json::from_str::<serde_json::Value>(&text).unwrap()["type"] == kind {
+                if let Message::Binary(text) = ws.read().unwrap() {
+                    let p: Packet = crate::session_codec::decode(&text).unwrap();
+                    if matches!(
+                        (&p, kind),
+                        (Packet::Announce { .. }, "announce")
+                            | (Packet::Pong { .. }, "pong")
+                            | (Packet::Control { .. }, "control")
+                            | (Packet::RequestResult { .. }, "request_result")
+                    ) {
                         return p;
                     }
                 }
             }
         }
         fn send(ws: &mut tungstenite::WebSocket<TcpStream>, p: Packet) {
-            ws.send(Message::Text(serde_json::to_string(&p).unwrap().into()))
-                .unwrap();
+            ws.send(Message::Binary(
+                crate::session_codec::encode(&p).unwrap().into(),
+            ))
+            .unwrap();
         }
         let mut clients = vec![];
         for number in 0..2 {
@@ -773,8 +784,8 @@ mod tests {
             .unwrap();
         loop {
             match late.read() {
-                Ok(Message::Text(t)) => assert!(!matches!(
-                    serde_json::from_str::<Packet>(&t).unwrap(),
+                Ok(Message::Binary(t)) => assert!(!matches!(
+                    crate::session_codec::decode(&t).unwrap(),
                     Packet::Pong { t0: 999., .. }
                 )),
                 Ok(_) => {}

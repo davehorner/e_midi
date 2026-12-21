@@ -1,6 +1,6 @@
 [package]
 name = "e_midi_shared"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Shared types/midi/MusicXML logic for e_midi and its build script."
 authors = ["David Horner"]
@@ -42,6 +42,7 @@ uses_rodio = ["rodio"]
 
 
 [dependencies]
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 musicxml = "1.1.2"
 quick-xml = "0.42.0"
 midly = "0.5.3"

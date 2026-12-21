@@ -123,7 +123,7 @@ impl BleBridge {
             let mut peers = self.state.peers.lock().unwrap();
             if let Some((_, tx)) = peers.get(&channel) {
                 if tx.try_send(bytes.to_vec()).is_err() {
-                    // A lost fragment would corrupt subsequent JSON. Remove only
+                    // A lost fragment invalidates the current packet. Remove only
                     // this slow client and close its remote channel instead.
                     peers.remove(&channel);
                     let mut bytes = vec![8];
@@ -144,9 +144,9 @@ fn channel(bytes: &[u8]) -> Option<u32> {
 }
 fn valid_frame(bytes: &[u8]) -> bool {
     match bytes.first() {
-        Some(4) => (5..=180).contains(&bytes.len()),
+        Some(14 | 15) => (8..=180).contains(&bytes.len()),
         Some(5) => bytes.len() == 7,
-        Some(7 | 8) => bytes.len() == 5,
+        Some(13 | 8) => bytes.len() == 5,
         _ => false,
     }
 }
@@ -174,7 +174,6 @@ fn reject() -> ErrorResponse {
         .body(Some("BLE bridge request denied".into()))
         .unwrap()
 }
-#[derive(serde::Deserialize)]
 struct WriteFrame {
     id: u32,
     bytes: Vec<u8>,
@@ -216,7 +215,7 @@ fn serve_peer(mut stream: TcpStream, state: &Arc<State>, owner: usize) {
     let _ = socket
         .get_mut()
         .set_write_timeout(Some(Duration::from_millis(100)));
-    let (notify, notifications) = mpsc::sync_channel(128);
+    let (notify, notifications) = mpsc::sync_channel::<Vec<u8>>(128);
     let mut owned = None;
     let mut pending: Option<(u32, mpsc::Receiver<Result<(), String>>)> = None;
     while !state.closed.load(Ordering::Relaxed) {
@@ -224,12 +223,7 @@ fn serve_peer(mut stream: TcpStream, state: &Arc<State>, owner: usize) {
             break;
         }
         for frame in notifications.try_iter().take(32) {
-            if socket
-                .send(Message::Text(
-                    serde_json::json!({"frame":frame}).to_string().into(),
-                ))
-                .is_err()
-            {
+            if socket.send(Message::Binary(frame.into())).is_err() {
                 return_cleanup(state, owner, owned);
                 return;
             }
@@ -237,14 +231,10 @@ fn serve_peer(mut stream: TcpStream, state: &Arc<State>, owner: usize) {
         if let Some((id, ref ack)) = pending {
             match ack.try_recv() {
                 Ok(result) => {
-                    let value = match result {
-                        Ok(()) => serde_json::json!({"ack":id,"ok":true}),
-                        Err(error) => serde_json::json!({"ack":id,"ok":false,"error":error}),
-                    };
-                    if socket
-                        .send(Message::Text(value.to_string().into()))
-                        .is_err()
-                    {
+                    let mut value = vec![0];
+                    value.extend(id.to_le_bytes());
+                    value.push(result.is_ok() as u8);
+                    if socket.send(Message::Binary(value.into())).is_err() {
                         break;
                     }
                     pending = None;
@@ -254,19 +244,20 @@ fn serve_peer(mut stream: TcpStream, state: &Arc<State>, owner: usize) {
             }
         }
         match socket.read() {
-            Ok(Message::Text(text)) => {
-                if text.len() > 2048 || pending.is_some() {
+            Ok(Message::Binary(bytes)) => {
+                if !(9..=184).contains(&bytes.len()) || pending.is_some() {
                     break;
                 }
-                let Ok(write) = serde_json::from_str::<WriteFrame>(&text) else {
-                    break;
+                let write = WriteFrame {
+                    id: u32::from_le_bytes(bytes[..4].try_into().unwrap()),
+                    bytes: bytes[4..].to_vec(),
                 };
                 if !valid_frame(&write.bytes) {
                     break;
                 }
                 let id = channel(&write.bytes).unwrap();
                 if owned.is_none() {
-                    if write.bytes[0] != 7 || id == state.native_channel {
+                    if write.bytes[0] != 13 || id == state.native_channel {
                         break;
                     }
                     let mut peers = state.peers.lock().unwrap();
@@ -363,18 +354,34 @@ fn discovery_response(mut stream: TcpStream) {
                     .filter_map(Weak::upgrade)
                     .any(|s| allowed_origin(origin, &s.origins))
         })
-        || !(first == "GET /e-midi/ble/v1 HTTP/1.1" || first == "OPTIONS /e-midi/ble/v1 HTTP/1.1")
+        || !(first == "GET /e-midi/ble/v2 HTTP/1.1" || first == "OPTIONS /e-midi/ble/v2 HTTP/1.1")
     {
         let _ = stream
             .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     }
-    let devices=links.iter().filter_map(Weak::upgrade).filter(|s|!s.closed.load(Ordering::Relaxed)&&origin.is_none_or(|origin|allowed_origin(origin,&s.origins))).map(|s|serde_json::json!({"id":s.id,"name":s.name,"endpoint":format!("ws://127.0.0.1:{}{}",s.port,s.path)})).collect::<Vec<_>>();
-    let body = serde_json::json!({"protocol":"e-midi-ble-bridge-v1","devices":devices}).to_string();
+    // Discovery is loopback-only. The ID and endpoint are generated here;
+    // strip separators from the device-supplied display name.
+    let mut body = String::from("e-midi-ble-bridge-v2\n");
+    for link in links
+        .iter()
+        .filter_map(Weak::upgrade)
+        .filter(|s| {
+            !s.closed.load(Ordering::Relaxed)
+                && origin.is_none_or(|o| allowed_origin(o, &s.origins))
+        })
+        .take(64)
+    {
+        let name = link.name.replace(['\t', '\r', '\n'], " ");
+        body.push_str(&format!(
+            "{}\t{name}\tws://127.0.0.1:{}{}\n",
+            link.id, link.port, link.path
+        ));
+    }
     let cors = origin
         .map(|origin| format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"))
         .unwrap_or_default();
-    let response=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\n{cors}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+    let response=format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Private-Network: true\r\n{cors}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
     let _ = stream.write_all(response.as_bytes());
 }
 
@@ -427,21 +434,17 @@ mod tests {
         id: u32,
         bytes: Vec<u8>,
     ) {
-        socket
-            .send(Message::Text(
-                serde_json::json!({"id":id,"bytes":bytes})
-                    .to_string()
-                    .into(),
-            ))
-            .unwrap();
+        let mut write = id.to_le_bytes().to_vec();
+        write.extend(bytes);
+        socket.send(Message::Binary(write.into())).unwrap();
     }
     #[test]
     fn notification_overflow_disconnects_only_the_slow_channel() {
         let bridge = BleBridge::start("Overflow test".into(), 99, &[]).unwrap();
         let (tx, _rx) = mpsc::sync_channel(1);
         bridge.state.peers.lock().unwrap().insert(11, (1, tx));
-        bridge.notification(&frame(4, 11));
-        bridge.notification(&frame(4, 11));
+        bridge.notification(&frame(15, 11));
+        bridge.notification(&frame(15, 11));
         assert!(!bridge.state.peers.lock().unwrap().contains_key(&11));
         wire(&bridge, 8, 11);
     }
@@ -450,35 +453,23 @@ mod tests {
         let bridge = BleBridge::start("Test BLE host".into(), 99, &[]).unwrap();
         let mut a = connect(&bridge);
         let mut b = connect(&bridge);
-        send(&mut a, 1, frame(7, 11));
-        wire(&bridge, 7, 11);
-        assert!(a
-            .read()
-            .unwrap()
-            .into_text()
-            .unwrap()
-            .contains("\"ok\":true"));
-        send(&mut b, 1, frame(7, 22));
-        wire(&bridge, 7, 22);
+        send(&mut a, 1, frame(13, 11));
+        wire(&bridge, 13, 11);
+        assert_eq!(a.read().unwrap().into_data()[5], 1);
+        send(&mut b, 1, frame(13, 22));
+        wire(&bridge, 13, 22);
         b.read().unwrap();
-        let data = frame(4, 22);
+        let data = frame(15, 22);
         bridge.notification(&data);
-        let packet: serde_json::Value =
-            serde_json::from_str(&b.read().unwrap().into_text().unwrap()).unwrap();
-        assert_eq!(packet["frame"], serde_json::json!(data));
+        assert_eq!(&b.read().unwrap().into_data()[..], &data);
         a.close(None).unwrap();
         wire(&bridge, 8, 11);
         let mut probe = frame(5, 22);
         probe.extend(1u16.to_le_bytes());
         send(&mut b, 2, probe);
         wire(&bridge, 5, 22);
-        assert!(b
-            .read()
-            .unwrap()
-            .into_text()
-            .unwrap()
-            .contains("\"ok\":true"));
-        send(&mut b, 3, frame(7, 11));
+        assert_eq!(b.read().unwrap().into_data()[5], 1);
+        send(&mut b, 3, frame(13, 11));
         let _ = b.read();
         wire(&bridge, 8, 22);
     }
@@ -532,7 +523,7 @@ mod tests {
             let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
             write!(
                 socket,
-                "GET /e-midi/ble/v1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\n\r\n"
+                "GET /e-midi/ble/v2 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\n\r\n"
             )
             .unwrap();
             let mut response = String::new();

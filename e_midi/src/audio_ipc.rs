@@ -82,14 +82,7 @@ fn run(
             return Ok(());
         };
         while let Some(sample) = subscriber.receive().map_err(|e| anyhow::anyhow!("{e:?}"))? {
-            let payload = sample.payload();
-            let end = payload
-                .iter()
-                .position(|b| *b == 0)
-                .unwrap_or(payload.len());
-            let events = serde_json::from_slice::<Event>(&payload[..end])
-                .map(|e| vec![e])
-                .or_else(|_| serde_json::from_slice::<Vec<Event>>(&payload[..end]));
+            let events = e_midi_shared::ipc::decode_events(sample.payload());
             if let Ok(events) = events {
                 for event in events {
                     for reply in s.lock().unwrap().ipc_command(event) {
@@ -185,12 +178,7 @@ impl Diagnostics {
     }
 }
 fn encode(event: &Event) -> anyhow::Result<IpcPayload> {
-    let json = serde_json::to_vec(event)?;
-    anyhow::ensure!(json.len() <= 4096, "IPC payload too large");
-    // Old subscribers parse the whole fixed buffer; JSON accepts trailing spaces.
-    let mut payload = [b' '; 4096];
-    payload[..json.len()].copy_from_slice(&json);
-    Ok(payload)
+    Ok(e_midi_shared::ipc::serialize_to_payload(event)?)
 }
 
 #[cfg(test)]
@@ -348,7 +336,7 @@ mod tests {
         assert!(received > 0, "No IPC messages received");
     }
     #[test]
-    fn legacy_payload_round_trips_across_processes() {
+    fn binary_payload_round_trips_across_processes() {
         let name = format!(
             "e_midi_audio_test_{}_{}",
             std::process::id(),
@@ -369,7 +357,7 @@ mod tests {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "audio_ipc::tests::legacy_client_child",
+                "audio_ipc::tests::binary_client_child",
                 "--ignored",
                 "--nocapture",
             ])
@@ -384,8 +372,8 @@ mod tests {
         );
     }
     #[test]
-    #[ignore = "invoked as a separate legacy-client process"]
-    fn legacy_client_child() {
+    #[ignore = "invoked as a separate binary-client process"]
+    fn binary_client_child() {
         let name = std::env::var("EMIDI_IPC_TEST_SERVICE").unwrap();
         let node = NodeBuilder::new().create::<ipc::Service>().unwrap();
         let service = node
@@ -395,7 +383,7 @@ mod tests {
             .unwrap();
         let publisher = service.publisher_builder().create().unwrap();
         let subscriber = service.subscriber_builder().create().unwrap();
-        // Existing publisher's exact zero-padded payload encoding.
+        // Encode with the shared publisher codec.
         let request =
             e_midi_shared::ipc::serialize_to_payload(&Event::MidiCommandSongListRequest {
                 timestamp: 1,
@@ -405,9 +393,8 @@ mod tests {
             publisher.send_copy(request).unwrap();
             std::thread::sleep(Duration::from_millis(20));
             while let Some(sample) = subscriber.receive().unwrap() {
-                // Existing subscriber parses the entire fixed-sized buffer.
                 if let Ok(Event::MidiSongListUpdated { song_count, .. }) =
-                    serde_json::from_slice::<Event>(sample.payload())
+                    e_midi_shared::ipc::deserialize_from_payload::<Event>(sample.payload(), sample.payload().len())
                 {
                     assert_eq!(song_count, crate::portable::embedded_songs().len());
                     return;

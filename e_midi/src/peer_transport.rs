@@ -42,12 +42,12 @@ impl PeerHost {
 #[derive(Default)]
 struct PendingApplication {
     revision: u64,
-    checkpoint: Option<String>,
-    control: Option<String>,
+    checkpoint: Option<Packet>,
+    control: Option<Packet>,
     prefer_control: bool,
 }
 impl PendingApplication {
-    fn replace(&mut self, revision: u64, live: bool, text: Option<String>) {
+    fn replace(&mut self, revision: u64, live: bool, text: Option<Packet>) {
         if revision < self.revision {
             return;
         }
@@ -65,7 +65,7 @@ impl PendingApplication {
             }
         }
     }
-    fn take(&mut self) -> Option<String> {
+    fn take(&mut self) -> Option<Packet> {
         if self.prefer_control && self.control.is_some() || self.checkpoint.is_none() {
             self.prefer_control = false;
             self.control.take()
@@ -79,8 +79,8 @@ impl PendingApplication {
 pub struct PeerTransport {
     clock: Arc<crate::network::Clock>,
     identity: Mutex<Option<(String, String)>>,
-    tx: mpsc::SyncSender<String>,
-    rx: mpsc::Receiver<String>,
+    tx: mpsc::SyncSender<Packet>,
+    rx: mpsc::Receiver<Packet>,
     snapshot: Arc<Mutex<PendingApplication>>,
     stop: Arc<AtomicBool>,
 }
@@ -91,7 +91,7 @@ impl PeerTransport {
         clock: Arc<crate::network::Clock>,
         local_clock_replies: bool,
     ) -> Self {
-        let (tx, input) = mpsc::sync_channel::<String>(32);
+        let (tx, input) = mpsc::sync_channel::<Packet>(32);
         let (output, rx) = mpsc::sync_channel(64);
         let snapshot = Arc::new(Mutex::new(PendingApplication::default()));
         let replaceable = snapshot.clone();
@@ -111,13 +111,13 @@ impl PeerTransport {
                 }
                 std::thread::sleep(Duration::from_millis(10));
             };
-            let (events, messages) = mpsc::sync_channel::<String>(64);
+            let (events, messages) = mpsc::sync_channel::<Packet>(64);
             let Ok(_subscriber) = session
                 .declare_subscriber(TOPIC)
                 .callback(move |s| {
-                    if s.payload().len() <= 4096 {
-                        if let Ok(text) = std::str::from_utf8(&s.payload().to_bytes()) {
-                            let _ = events.try_send(text.to_owned());
+                    if s.payload().len() <= crate::session_codec::MAX_FRAME {
+                        if let Ok(packet) = crate::session_codec::decode(&s.payload().to_bytes()) {
+                            let _ = events.try_send(packet);
                         }
                     }
                 })
@@ -128,10 +128,7 @@ impl PeerTransport {
             let mut identity: Option<(String, String)> = None;
             let mut last_progress = None::<Instant>;
             'connected: while !stopped.load(Ordering::Relaxed) && !parent.load(Ordering::Relaxed) {
-                for text in input.try_iter().take(32) {
-                    let Ok(packet) = serde_json::from_str::<Packet>(&text) else {
-                        break 'connected;
-                    };
+                for packet in input.try_iter().take(32) {
                     let Some((node, host)) = follower_identity(&packet) else {
                         break 'connected;
                     };
@@ -142,14 +139,14 @@ impl PeerTransport {
                         break 'connected;
                     }
                     identity = Some((node.into(), host.into()));
-                    if session.put(TOPIC, text.into_bytes()).wait().is_err() {
+                    let Ok(bytes) = crate::session_codec::encode(&packet) else {
+                        continue;
+                    };
+                    if session.put(TOPIC, bytes).wait().is_err() {
                         break 'connected;
                     }
                 }
-                for text in messages.try_iter().take(64) {
-                    let Ok(packet) = serde_json::from_str::<Packet>(&text) else {
-                        continue;
-                    };
+                for packet in messages.try_iter().take(64) {
                     if !host_packet(&packet, identity.as_ref()) {
                         continue;
                     }
@@ -181,12 +178,12 @@ impl PeerTransport {
                     {
                         let mut slot = replaceable.lock().unwrap();
                         if snapshot.is_some() {
-                            slot.replace(cue.revision, *live, Some(text));
+                            slot.replace(cue.revision, *live, Some(packet));
                             continue;
                         }
                         slot.replace(cue.revision, false, None);
                     }
-                    if let Err(err) = output.try_send(text) {
+                    if let Err(err) = output.try_send(packet) {
                         log::warn!("Peer output closed: {err}");
                         break 'connected;
                     }
@@ -194,7 +191,7 @@ impl PeerTransport {
                 std::thread::sleep(Duration::from_millis(2));
             }
             if let Some((node, host)) = identity {
-                if let Ok(bytes) = serde_json::to_vec(&Packet::Leave { node, host }) {
+                if let Ok(bytes) = crate::session_codec::encode(&Packet::Leave { node, host }) {
                     let _ = session.put(TOPIC, bytes).wait();
                 }
             }
@@ -208,10 +205,18 @@ impl PeerTransport {
             identity: Mutex::new(None),
         }
     }
-    /// One complete UTF-8 protocol packet, without BLE framing.
+    /// Accept a decoded BLE packet and validate follower identity before forwarding.
+    pub fn send_ble(&self, packet: crate::ble_codec::BlePacket) -> anyhow::Result<()> {
+        self.send_packet(packet.into())
+    }
+    pub fn try_receive_ble(&self) -> Result<crate::ble_codec::BlePacket, mpsc::TryRecvError> {
+        self.try_receive_packet().map(Into::into)
+    }
     pub fn send(&self, text: &str) -> anyhow::Result<()> {
         anyhow::ensure!(text.len() <= 4096, "Peer packet exceeds 4096 bytes");
-        let packet: Packet = serde_json::from_str(text)?;
+        self.send_packet(serde_json::from_str(text)?)
+    }
+    fn send_packet(&self, packet: Packet) -> anyhow::Result<()> {
         anyhow::ensure!(
             follower_identity(&packet).is_some(),
             "Peer cannot publish host clock or controls"
@@ -226,7 +231,7 @@ impl PeerTransport {
         );
         *identity = Some((node.into(), host.into()));
         self.tx
-            .try_send(text.into())
+            .try_send(packet)
             .map_err(|e| anyhow::anyhow!("Peer transport unavailable: {e}"))
     }
     /// Timestamp from the exact monotonic clock used for scheduled audio starts.
@@ -241,11 +246,7 @@ impl PeerTransport {
             .unwrap()
             .clone()
             .ok_or_else(|| anyhow::anyhow!("Peer identity is not established"))?;
-        self.send(&serde_json::to_string(&Packet::Ping {
-            node,
-            host,
-            t0: 0.,
-        })?)
+        self.send_packet(Packet::Ping { node, host, t0: 0. })
     }
     /// Expand a compact BLE readiness report using only the bound peer identity.
     pub fn report_ready(
@@ -262,7 +263,7 @@ impl PeerTransport {
             .unwrap()
             .clone()
             .ok_or_else(|| anyhow::anyhow!("Peer identity is not established"))?;
-        self.send(&serde_json::to_string(&Packet::ready(
+        self.send_packet(Packet::ready(
             node,
             host,
             group,
@@ -270,10 +271,14 @@ impl PeerTransport {
             offset,
             delivery_ms,
             application_ready,
-        ))?)
+        ))
     }
     /// Nonblocking; adapters must preserve packet order and handle disconnects.
     pub fn try_receive(&self) -> Result<String, mpsc::TryRecvError> {
+        self.try_receive_packet()
+            .map(|p| serde_json::to_string(&p).expect("session packet"))
+    }
+    fn try_receive_packet(&self) -> Result<Packet, mpsc::TryRecvError> {
         match self.rx.try_recv() {
             Err(mpsc::TryRecvError::Empty) => self
                 .snapshot
@@ -499,16 +504,25 @@ mod tests {
 
 #[test]
 fn pending_controls_and_checkpoints_get_independent_turns() {
+    let sample = |host: &str| Packet::Announce {
+        host: host.into(),
+        catalog: String::new(),
+    };
     let mut p = PendingApplication::default();
     for i in 0..4 {
-        p.replace(1, true, Some("control".into()));
-        p.replace(1, false, Some("checkpoint".into()));
+        p.replace(1, true, Some(sample("control")));
+        p.replace(1, false, Some(sample("checkpoint")));
         assert_eq!(
-            p.take().as_deref(),
+            p.take()
+                .map(|packet| match packet {
+                    Packet::Announce { host, .. } => host,
+                    _ => unreachable!(),
+                })
+                .as_deref(),
             Some(if i % 2 == 0 { "checkpoint" } else { "control" })
         );
     }
     p.replace(2, false, None);
-    p.replace(1, true, Some("stale".into()));
+    p.replace(1, true, Some(sample("stale")));
     assert!(p.take().is_none());
 }

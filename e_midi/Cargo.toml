@@ -1,6 +1,6 @@
 [package]
 name = "e_midi"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 authors = ["David Horner"]
 description = "An interactive/CLI/library MIDI player with advanced playback options, looping, and scan modes."
@@ -123,6 +123,7 @@ include = [
   "src/pd/web_assets.rs",
   "src/portable.rs",
   "src/session.rs",
+  "src/session_codec.rs",
   "src/tui.rs",
   "src/types.rs",
   "tests/browser-audio.test.mjs",
@@ -138,15 +139,17 @@ pd-web-assets = ["pd", "pd-runtime/web-assets"]
 default = ["native"]
 native = ["dep:midir", "dep:crossterm", "dep:ratatui", "dep:clap", "dep:ctrlc", "dep:iceoryx2", "dep:serde", "dep:serde_json", "dep:crossbeam-queue", "dep:dashmap", "dep:musicxml", "dep:rand", "dep:e_midi_shared", "dep:which", "dep:e_grid", "dep:winapi"]
 web = ["dep:wasm-bindgen", "dep:js-sys"]
-web-network = ["web", "dep:web-sys", "dep:serde", "dep:serde_json", "dep:sha2"]
+web-network = ["web", "dep:web-sys", "dep:serde", "dep:serde_json", "dep:sha2", "dep:postcard", "dep:crc32fast"]
 audio = ["dep:cpal"]
 audio-ipc = ["audio", "dep:e_midi_shared", "dep:iceoryx2", "dep:serde_json"]
-network = ["audio", "dep:tungstenite", "dep:getrandom", "dep:zenoh", "dep:serde", "dep:serde_json", "dep:sha2"]
+network = ["audio", "dep:tungstenite", "dep:getrandom", "dep:zenoh", "dep:serde", "dep:serde_json", "dep:sha2", "dep:postcard", "dep:crc32fast"]
 zeroconf-discovery = ["network", "dep:zeroconf"]
 uses_gstreamer = ["native", "dep:gstreamer", "dep:gstreamer-player", "dep:glib"]
 uses_rodio = ["native", "dep:rodio"]
 
 [dependencies]
+postcard = { version = "1", features = ["alloc"], default-features = false, optional = true }
+crc32fast = { version = "1", optional = true }
 sha2 = { version = "0.11", optional = true }
 anyhow = "1"
 midir = { version = "0.11.2", optional = true }
@@ -165,7 +168,7 @@ rodio = { version = "0.23", optional = true }
 rand = { version = "0.10", optional = true }
 #reqwest = { version = "0.12.20", features = ["blocking"] }
 #quick-xml = "0.37.5"
-e_midi_shared = { version = "0.2.0", path = "../e_midi_shared", features = [], optional = true }
+e_midi_shared = { version = "0.2.1", path = "../e_midi_shared", features = [], optional = true }
 log = "0.4.35"
 gstreamer = { version = "0.24.5", optional = true }
 gstreamer-player = { version = "0.24.5", optional = true }
@@ -178,7 +181,7 @@ winapi = { version = "0.3.9", optional = true }
 
 [build-dependencies]
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
-e_midi_shared = { version = "0.2.0", path = "../e_midi_shared", features = [], optional = true }
+e_midi_shared = { version = "0.2.1", path = "../e_midi_shared", features = [], optional = true }
 # e_midi_shared = { path = "../e_midi_shared" }
 which = { version = "8.0.7", optional = true }
 
@@ -187,7 +190,7 @@ which = { version = "8.0.7", optional = true }
 pd-runtime = { version = "0.1.1", optional = true, default-features = false, features = ["web"] }
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
-web-sys = { version = "0.3", optional = true, features = ["WebSocket", "MessageEvent", "Event", "ErrorEvent"] }
+web-sys = { version = "0.3", optional = true, features = ["WebSocket", "BinaryType", "MessageEvent", "Event", "ErrorEvent"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 pd-runtime = { version = "0.1.1", optional = true, default-features = false, features = ["native"] }

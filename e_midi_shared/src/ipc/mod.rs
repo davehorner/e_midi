@@ -44,4 +44,4 @@ use once_cell::sync::OnceCell;
 pub static IPC_EVENT_SENDER: OnceCell<IpcEventSender> = OnceCell::new();
 // iceoryx2 service metadata is not wire-compatible across 0.7 and 0.10.
 // Keep the old service intact while upgraded peers use their own namespace.
-pub const EMIDI_EVENTS_SERVICE: &str = "e_midi_events_v010";
+pub const EMIDI_EVENTS_SERVICE: &str = "e_midi_events_v011";
