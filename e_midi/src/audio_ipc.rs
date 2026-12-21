@@ -394,7 +394,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             while let Some(sample) = subscriber.receive().unwrap() {
                 if let Ok(Event::MidiSongListUpdated { song_count, .. }) =
-                    e_midi_shared::ipc::deserialize_from_payload::<Event>(sample.payload(), sample.payload().len())
+                    e_midi_shared::ipc::deserialize_from_payload::<Event>(
+                        sample.payload(),
+                        sample.payload().len(),
+                    )
                 {
                     assert_eq!(song_count, crate::portable::embedded_songs().len());
                     return;

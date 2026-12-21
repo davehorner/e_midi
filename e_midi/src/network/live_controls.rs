@@ -59,8 +59,7 @@ impl LiveControls {
     }
     /// Replace the unsent update. Include enough history to tolerate coalescing.
     pub fn publish(&self, revision: u64, data: Vec<u8>) {
-        if data.len() <= 3000
-        {
+        if data.len() <= 3000 {
             self.0.lock().unwrap().pending = Some((revision, data, Instant::now()));
         }
     }

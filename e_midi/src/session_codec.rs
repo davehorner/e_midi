@@ -159,7 +159,10 @@ mod tests {
 
     #[test]
     fn network_decoder_requires_exactly_one_checked_packet() {
-        let packet = Packet::Announce { host: "desktop".into(), catalog: "piano".into() };
+        let packet = Packet::Announce {
+            host: "desktop".into(),
+            catalog: "piano".into(),
+        };
         let mut bytes = encode(&packet).unwrap();
         assert_eq!(bytes, WirePacket::from(packet.clone()).encode().unwrap());
         assert!(decode(&serde_json::to_vec(&packet).unwrap()).is_err());

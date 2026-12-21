@@ -253,8 +253,7 @@ impl Handle {
         self.status.lock().unwrap().selection.latest
     }
     pub(crate) fn snapshot(&self, revision: u64, data: Vec<u8>) -> bool {
-        if data.len() > 3000
-        {
+        if data.len() > 3000 {
             return false;
         }
         let mut s = self.status.lock().unwrap();

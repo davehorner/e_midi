@@ -109,13 +109,7 @@ fn is_hwnd_foreground_and_mouse_over(hwnd: u64) -> bool {
 fn is_hwnd_foreground(hwnd: u64) -> bool {
     use winapi::shared::windef::HWND;
     let hwnd = hwnd as isize as HWND;
-    unsafe {
-        let fg = GetForegroundWindow();
-        if fg != hwnd {
-            return false;
-        }
-        true
-    }
+    unsafe { GetForegroundWindow() == hwnd }
 }
 #[cfg(target_os = "windows")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -33,7 +33,9 @@ pub mod session;
 pub mod session_codec;
 #[cfg(any(feature = "network", feature = "web-network"))]
 pub mod ble_codec {
-    pub use crate::session_codec::{WirePacket as BlePacket, WireTransportRequest as BleTransportRequest};
+    pub use crate::session_codec::{
+        WirePacket as BlePacket, WireTransportRequest as BleTransportRequest,
+    };
 }
 
 #[cfg(any(feature = "audio", all(feature = "web", target_family = "wasm")))]

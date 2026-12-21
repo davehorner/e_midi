@@ -146,10 +146,14 @@ const BATCH: u8 = 2;
 fn pack<T: serde::Serialize + ?Sized>(kind: u8, data: &T) -> IpcResult<IpcPayload> {
     let mut payload = [0; MAX_PAYLOAD_SIZE];
     payload[..4].copy_from_slice(&[b'E', b'M', 1, kind]);
-    let len = postcard::to_slice(data, &mut payload[HEADER..]).map_err(|e| match e {
-        postcard::Error::SerializeBufferFull => IpcError::PayloadTooLarge("IPC sample exceeds 4096 bytes".into()),
-        _ => IpcError::SerializationError(e.to_string()),
-    })?.len();
+    let len = postcard::to_slice(data, &mut payload[HEADER..])
+        .map_err(|e| match e {
+            postcard::Error::SerializeBufferFull => {
+                IpcError::PayloadTooLarge("IPC sample exceeds 4096 bytes".into())
+            }
+            _ => IpcError::SerializationError(e.to_string()),
+        })?
+        .len();
     payload[4..6].copy_from_slice(&(len as u16).to_le_bytes());
     Ok(payload)
 }
@@ -162,14 +166,25 @@ pub fn serialize_batch(events: &[super::Event]) -> IpcResult<IpcPayload> {
     pack(BATCH, events)
 }
 
-pub fn deserialize_from_payload<T: serde::de::DeserializeOwned>(payload: &IpcPayload, size: usize) -> IpcResult<T> {
+pub fn deserialize_from_payload<T: serde::de::DeserializeOwned>(
+    payload: &IpcPayload,
+    size: usize,
+) -> IpcResult<T> {
     let end = HEADER + u16::from_le_bytes([payload[4], payload[5]]) as usize;
-    if size > MAX_PAYLOAD_SIZE || end > size || payload[..3] != *b"EM\x01" || !matches!(payload[3], SINGLE | BATCH) {
-        return Err(IpcError::DeserializationError("Invalid IPC header or length".into()));
+    if size > MAX_PAYLOAD_SIZE
+        || end > size
+        || payload[..3] != *b"EM\x01"
+        || !matches!(payload[3], SINGLE | BATCH)
+    {
+        return Err(IpcError::DeserializationError(
+            "Invalid IPC header or length".into(),
+        ));
     }
     let (value, rest) = postcard::take_from_bytes(&payload[HEADER..end])
         .map_err(|e| IpcError::DeserializationError(e.to_string()))?;
-    if !rest.is_empty() { return Err(IpcError::DeserializationError("Trailing IPC data".into())); }
+    if !rest.is_empty() {
+        return Err(IpcError::DeserializationError("Trailing IPC data".into()));
+    }
     Ok(value)
 }
 
@@ -177,7 +192,9 @@ pub fn decode_events(payload: &IpcPayload) -> IpcResult<Vec<super::Event>> {
     match payload[3] {
         SINGLE => deserialize_from_payload(payload, payload.len()).map(|event| vec![event]),
         BATCH => deserialize_from_payload(payload, payload.len()),
-        _ => Err(IpcError::DeserializationError("Unknown IPC sample kind".into())),
+        _ => Err(IpcError::DeserializationError(
+            "Unknown IPC sample kind".into(),
+        )),
     }
 }
 
@@ -189,8 +206,11 @@ mod binary_tests {
     fn binary_single_batch_and_bad_lengths() {
         let event = Event::MidiCommandSongListRequest { timestamp: 0 };
         let mut sample = serialize_to_payload(&event).unwrap();
-        assert!(matches!(decode_events(&sample).unwrap().as_slice(), [Event::MidiCommandSongListRequest { timestamp: 0 }]));
-        let batch = serialize_batch(&[event.clone(),event]).unwrap();
+        assert!(matches!(
+            decode_events(&sample).unwrap().as_slice(),
+            [Event::MidiCommandSongListRequest { timestamp: 0 }]
+        ));
+        let batch = serialize_batch(&[event.clone(), event]).unwrap();
         assert_eq!(decode_events(&batch).unwrap().len(), 2);
         sample[4..6].copy_from_slice(&u16::MAX.to_le_bytes());
         assert!(decode_events(&sample).is_err());

@@ -325,12 +325,12 @@ impl Player {
     #[cfg(feature = "web-network")]
     pub fn ble_devices(&self) -> Vec<(String, String)> {
         crate::browser_session::ble_bridge_devices()
-        .iter()
-        .filter_map(|device| {
-            let pair = js_sys::Array::from(&device);
-            Some((pair.get(0).as_string()?, pair.get(1).as_string()?))
-        })
-        .collect()
+            .iter()
+            .filter_map(|device| {
+                let pair = js_sys::Array::from(&device);
+                Some((pair.get(0).as_string()?, pair.get(1).as_string()?))
+            })
+            .collect()
     }
     #[cfg(feature = "web-network")]
     pub fn select_ble_device(&mut self, id: &str) {
