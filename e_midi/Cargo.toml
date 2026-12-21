@@ -124,6 +124,7 @@ include = [
   "src/portable.rs",
   "src/session.rs",
   "src/session_codec.rs",
+  "!/wsl-scripts/**",
   "src/tui.rs",
   "src/types.rs",
   "tests/browser-audio.test.mjs",
