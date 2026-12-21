@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/davehorner/e_midi/compare/e_midi_shared-v0.2.1...e_midi_shared-v0.2.2) - 2026-12-21
+
+### Other
+
+- Pass rustfmt and clean up Windows demo Clippy warnings
+
 ## [0.1.6](https://github.com/davehorner/e_midi/compare/e_midi_shared-v0.1.5...e_midi_shared-v0.1.6) - 2025-10-26
 
 ### Added

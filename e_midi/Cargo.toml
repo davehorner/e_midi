@@ -1,6 +1,6 @@
 [package]
 name = "e_midi"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2021"
 authors = ["David Horner"]
 description = "An interactive/CLI/library MIDI player with advanced playback options, looping, and scan modes."
@@ -169,7 +169,7 @@ rodio = { version = "0.23", optional = true }
 rand = { version = "0.10", optional = true }
 #reqwest = { version = "0.12.20", features = ["blocking"] }
 #quick-xml = "0.37.5"
-e_midi_shared = { version = "0.2.1", path = "../e_midi_shared", features = [], optional = true }
+e_midi_shared = { version = "0.2.2", path = "../e_midi_shared", features = [], optional = true }
 log = "0.4.35"
 gstreamer = { version = "0.24.5", optional = true }
 gstreamer-player = { version = "0.24.5", optional = true }
@@ -182,7 +182,7 @@ winapi = { version = "0.3.9", optional = true }
 
 [build-dependencies]
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
-e_midi_shared = { version = "0.2.1", path = "../e_midi_shared", features = [], optional = true }
+e_midi_shared = { version = "0.2.2", path = "../e_midi_shared", features = [], optional = true }
 # e_midi_shared = { path = "../e_midi_shared" }
 which = { version = "8.0.7", optional = true }
 

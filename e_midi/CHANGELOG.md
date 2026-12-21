@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.4](https://github.com/davehorner/e_midi/compare/e_midi-v0.5.3...e_midi-v0.5.4) - 2026-12-21
+
+### Other
+
+- Pass rustfmt and clean up Windows demo Clippy warnings
+
 ## [0.5.2](https://github.com/davehorner/e_midi/compare/e_midi-v0.5.1...e_midi-v0.5.2) - 2026-12-20
 
 ### Changed
